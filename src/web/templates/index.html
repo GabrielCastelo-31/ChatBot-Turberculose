@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Assistente de Cuidado Farmacêutico em Tuberculose</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <!-- Header acessível -->
+  <header class="app-header" role="banner">
+    <div class="header-container">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">💊</span>
+        <div>
+          <h1 class="brand-title">Assistente de Cuidado Farmacêutico</h1>
+          <p class="brand-subtitle">Tuberculose Ativa e Infecção Latente (ILTB/TPT)</p>
+        </div>
+      </div>
+
+      <div id="user-profile-bar" class="user-profile-bar hidden">
+        <div class="user-badges">
+          <span id="user-role-badge" class="badge badge-primary">Farmacêutico</span>
+          <span id="user-unit-badge" class="badge badge-neutral">Farmácia Escola</span>
+        </div>
+        <div class="user-info">
+          <strong id="user-display-name">Profissional</strong>
+          <small id="user-display-crf">CRF-DF 0000</small>
+        </div>
+        <button id="btn-logout" class="btn btn-secondary btn-sm" aria-label="Encerrar sessão de trabalho">Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-container" role="main">
+    <!-- Alertas do Sistema -->
+    <div id="system-alert-container" class="alert-container" aria-live="polite"></div>
+
+    <!-- SEÇÃO: Login e Autenticação (HU1 / US-001) -->
+    <section id="auth-section" class="card auth-card" aria-labelledby="auth-heading">
+      <div class="card-header">
+        <h2 id="auth-heading">Acesso Profissional Autorizado (US-001)</h2>
+        <p class="section-desc">Informe suas credenciais individuais para acessar o sistema de apoio ao cuidado farmacêutico.</p>
+      </div>
+
+      <form id="form-login" class="form-grid">
+        <div class="form-group">
+          <label for="input-login">Login ou E-mail Institucional</label>
+          <input type="text" id="input-login" class="form-control" required autocomplete="username" placeholder="ex: mariana.farm">
+        </div>
+
+        <div class="form-group">
+          <label for="input-password">Senha de Acesso</label>
+          <input type="password" id="input-password" class="form-control" required autocomplete="current-password" placeholder="••••••••">
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">Entrar no Sistema</button>
+        </div>
+      </form>
+
+      <!-- Botões de Demonstração Rápida (Dados Fictícios - RT-01 / Cronograma) -->
+      <div class="demo-accounts-box">
+        <h3>Contas Fictícias de Demonstração e Teste:</h3>
+        <p class="small text-muted">Selecione para testar os cenários de aceite de US-001:</p>
+        <div class="demo-buttons-grid">
+          <button type="button" class="btn btn-outline btn-sm" onclick="setDemoCredentials('mariana.farm', 'senha123')">
+            ✅ Farmacêutica Ativa (Dra. Mariana)
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setDemoCredentials('lucas.novo', 'senha123')">
+            ⚠️ Nova Conta (Exige Aviso LGPD)
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setDemoCredentials('beatriz.pendente', 'senha123')">
+            ⏳ Conta Pendente de Aprovação
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setDemoCredentials('roberto.revogado', 'senha123')">
+            🚫 Conta Revogada / Inativa
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setDemoCredentials('ana.auditoria', 'senha123')">
+            🔍 Auditora Gestora (Ana Costa)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SEÇÃO: Painel Principal (Visível após autenticação com sucesso) -->
+    <section id="app-workspace" class="workspace hidden">
+      <!-- Navegação por Abas -->
+      <nav class="tabs-nav" role="tablist" aria-label="Abas do Atendimento">
+        <button id="tab-btn-novo" class="tab-button active" role="tab" aria-selected="true" aria-controls="tab-novo" onclick="switchTab('tab-novo')">
+          ➕ Iniciar Novo Atendimento (US-002)
+        </button>
+        <button id="tab-btn-lista" class="tab-button" role="tab" aria-selected="false" aria-controls="tab-lista" onclick="switchTab('tab-lista')">
+          📋 Atendimentos da Unidade
+        </button>
+        <button id="tab-btn-gestao" class="tab-button" role="tab" aria-selected="false" aria-controls="tab-gestao" onclick="switchTab('tab-gestao')">
+          🛡️ Governança, Contas e Auditoria (US-001 / US-048)
+        </button>
+      </nav>
+
+      <!-- ABA 1: Iniciar Novo Atendimento (HU2 / US-002) -->
+      <div id="tab-novo" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-novo">
+        <div class="card">
+          <div class="card-header">
+            <h2>Novo Atendimento Farmacêutico (HU2 / US-002)</h2>
+            <p class="section-desc">Selecione o tipo de cuidado e o status do tratamento para que o sistema estruture o roteiro de perguntas e regras pertinentes.</p>
+          </div>
+
+          <form id="form-novo-atendimento" class="form-container">
+            <!-- 1. Tipo de Cuidado -->
+            <fieldset class="form-fieldset">
+              <legend>1. Tipo de Cuidado (Diagnóstico Primário)</legend>
+              <div class="options-cards-grid">
+                <label class="option-card" for="care-tb-ativa">
+                  <input type="radio" id="care-tb-ativa" name="tipo_cuidado" value="TB_ATIVA" checked onchange="onCareSelectionChange()">
+                  <div class="option-content">
+                    <span class="option-badge badge-warning">Doença Ativa</span>
+                    <strong>Tuberculose Ativa (TB)</strong>
+                    <p>Forma pulmonar ou extrapulmonar com indicação de tratamento poliquimioterápico curativo (ex: esquema RHZE).</p>
+                  </div>
+                </label>
+
+                <label class="option-card" for="care-iltb">
+                  <input type="radio" id="care-iltb" name="tipo_cuidado" value="ILTB" onchange="onCareSelectionChange()">
+                  <div class="option-content">
+                    <span class="option-badge badge-info">Profilaxia / TPT</span>
+                    <strong>Infecção Latente por Tuberculose (ILTB)</strong>
+                    <p>Tratamento Preventivo da Tuberculose (TPT). Não transmissível; indicado para contatos e pessoas com risco de reativação.</p>
+                  </div>
+                </label>
+              </div>
+            </fieldset>
+
+            <!-- 2. Status do Tratamento -->
+            <fieldset class="form-fieldset">
+              <legend>2. Status do Tratamento</legend>
+              <div class="options-cards-grid options-cards-grid-3">
+                <label class="option-card" for="status-iniciando">
+                  <input type="radio" id="status-iniciando" name="status_tratamento" value="INICIANDO" checked onchange="onCareSelectionChange()">
+                  <div class="option-content">
+                    <span class="option-badge badge-primary">1º Atendimento</span>
+                    <strong>Iniciando Tratamento</strong>
+                    <p>Abertura do caso, conferência documental detalhada, dados antropométricos basais e primeira dispensação.</p>
+                  </div>
+                </label>
+
+                <label class="option-card" for="status-em-curso">
+                  <input type="radio" id="status-em-curso" name="status_tratamento" value="EM_CURSO" onchange="onCareSelectionChange()">
+                  <div class="option-content">
+                    <span class="option-badge badge-success">Em Andamento</span>
+                    <strong>Já em Tratamento</strong>
+                    <p>Consulta de retorno/acompanhamento, avaliação de tolerabilidade, adesão (TDO), reações adversas e nova dispensação.</p>
+                  </div>
+                </label>
+
+                <label class="option-card" for="status-concluido">
+                  <input type="radio" id="status-concluido" name="status_tratamento" value="CONCLUIDO" onchange="onCareSelectionChange()">
+                  <div class="option-content">
+                    <span class="option-badge badge-neutral">Alta / Conclusão</span>
+                    <strong>Tratamento Concluído</strong>
+                    <p>Avaliação final de desfecho terapêutico, verificação do total de doses cumpridas e orientações de alta.</p>
+                  </div>
+                </label>
+              </div>
+            </fieldset>
+
+            <!-- 3. Fase do Tratamento (Dinâmica) -->
+            <div id="fase-tratamento-container" class="form-group">
+              <label for="select-fase-tratamento">Fase / Esquema Específico</label>
+              <select id="select-fase-tratamento" class="form-control" onchange="onCareSelectionChange()">
+                <!-- Populado dinamicamente via JS -->
+              </select>
+            </div>
+
+            <!-- Observações Iniciais Opcionais -->
+            <div class="form-group">
+              <label for="input-obs-iniciais">Observações Iniciais do Acolhimento (Opcional)</label>
+              <textarea id="input-obs-iniciais" class="form-control" rows="2" placeholder="Ex: Paciente encaminhado pela UBS 2 com queixa de tosse persistente..."></textarea>
+            </div>
+
+            <!-- Painel de Pré-visualização Dinâmica do Roteiro Gerado -->
+            <div class="preview-box">
+              <div class="preview-header">
+                <h3>🔍 Roteiro Clínico Estruturado Dinamicamente para esta Seleção:</h3>
+                <span id="preview-badge" class="badge badge-primary">7 etapas geradas</span>
+              </div>
+              <div id="preview-steps-list" class="steps-preview-list">
+                <!-- Populado dinamicamente via JS -->
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary btn-lg">
+                🚀 Confirmar e Iniciar Atendimento Clínico (US-002)
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Visualização do Atendimento Criado / Ativo -->
+        <div id="active-attendance-container" class="card attendance-active-card hidden">
+          <div class="card-header bg-highlight">
+            <div class="attendance-meta-header">
+              <div>
+                <span class="badge badge-success">Atendimento Ativo</span>
+                <h2 id="active-atd-id">ATD-2026-00001</h2>
+                <p id="active-atd-summary" class="section-desc">TB Ativa • Iniciando • Fase Intensiva</p>
+              </div>
+              <div class="attendance-badges">
+                <span id="active-atd-unit" class="badge badge-neutral">Farmácia Escola</span>
+                <span id="active-atd-farm" class="badge badge-primary">Dr. Farmacêutico</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <h3>Roteiro de Etapas Clínicas Adaptado ao Caso:</h3>
+            <div id="active-workflow-steps" class="workflow-steps-accordion">
+              <!-- Renderizado dinamicamente com perguntas -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABA 2: Lista de Atendimentos -->
+      <div id="tab-lista" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-lista">
+        <div class="card">
+          <div class="card-header flex-between">
+            <div>
+              <h2>Atendimentos da Unidade</h2>
+              <p class="section-desc">Atendimentos vinculados à sua unidade de saúde com identificador pseudonimizado (RT-01).</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="loadAttendancesList()">Atualizar Lista</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table" aria-label="Tabela de atendimentos clínicos">
+              <thead>
+                <tr>
+                  <th scope="col">ID Interno</th>
+                  <th scope="col">Data/Hora</th>
+                  <th scope="col">Cuidado</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Farmacêutico</th>
+                  <th scope="col">Etapas</th>
+                  <th scope="col">Ação</th>
+                </tr>
+              </thead>
+              <tbody id="attendances-table-body">
+                <tr><td colspan="7" class="text-center">Carregando atendimentos...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABA 3: Gestão de Contas e Auditoria (US-001 / US-048) -->
+      <div id="tab-gestao" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gestao">
+        <!-- Gestão de Contas de Profissionais -->
+        <div class="card mb-4">
+          <div class="card-header">
+            <h2>Governança de Contas Profissionais (Critério US-001)</h2>
+            <p class="section-desc">Controle de ativação e revogação de acessos com auditoria compulsória.</p>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table" aria-label="Tabela de profissionais cadastrados">
+              <thead>
+                <tr>
+                  <th scope="col">Profissional</th>
+                  <th scope="col">Registro</th>
+                  <th scope="col">Perfil</th>
+                  <th scope="col">Status da Conta</th>
+                  <th scope="col">Aviso LGPD</th>
+                  <th scope="col">Ações de Gestão</th>
+                </tr>
+              </thead>
+              <tbody id="users-table-body">
+                <!-- Populado dinamicamente -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Trilha de Auditoria do Sistema -->
+        <div class="card">
+          <div class="card-header flex-between">
+            <div>
+              <h2>Trilha de Auditoria Protegida (US-048 / RT-03)</h2>
+              <p class="section-desc">Registro rastreável de acessos, habilitações, revogações e inícios de atendimento sem expor dados sensíveis.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="loadAuditLogs()">Atualizar Logs</button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table" aria-label="Trilha de auditoria">
+              <thead>
+                <tr>
+                  <th scope="col">Data/Hora (UTC)</th>
+                  <th scope="col">Ação</th>
+                  <th scope="col">Ator</th>
+                  <th scope="col">Unidade</th>
+                  <th scope="col">Recurso</th>
+                  <th scope="col">Detalhes</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body">
+                <!-- Populado dinamicamente -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODAL: Aviso de Privacidade Institucional Obrigatório (US-001 / RT-01 / RT-03) -->
+    <div id="modal-privacy" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="privacy-modal-title">Aviso de Privacidade e Governança de Dados</h2>
+          <span class="badge badge-primary" id="privacy-version-badge">v0.2</span>
+        </div>
+        <div class="modal-body">
+          <div id="privacy-modal-content" class="privacy-text-content">
+            <!-- Conteúdo carregado via API -->
+          </div>
+          <div class="privacy-checkbox-box">
+            <label class="checkbox-label" for="check-accept-privacy">
+              <input type="checkbox" id="check-accept-privacy">
+              <span>Declaro que li e compreendi as diretrizes de governança de dados, minimização cadastral (RT-01) e responsabilidade clínica da dispensação.</span>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-accept-privacy" class="btn btn-primary btn-block" disabled onclick="submitPrivacyAcceptance()">
+            Confirmar Aceite e Acessar Atendimentos
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <p>Projeto Assistente de Tuberculose • Conformidade com Manual de Requisitos v0.2 • LGPD e RT-01 a RT-03</p>
+  </footer>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
