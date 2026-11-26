@@ -221,3 +221,9 @@ __marimo__/
 
 # Arquivos temporários de bloqueio do LibreOffice
 .~lock.*#
+
+.feedbacks/
+output/
+
+
+frontend/node_modules/
