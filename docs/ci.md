@@ -28,7 +28,7 @@ O workflow define o passo de checkout com `&checkout` e o reutiliza com `*checko
 
 ## Escopo da cobertura
 
-A cobertura Python inclui linhas e ramos de `backend/domain.py`, `backend/application.py` e `backend/strategy.py`. O adaptador PostgreSQL e a API têm verificação de integração separada, sem entrar nessa porcentagem. O frontend exige 90% em linhas, ramos, funções e instruções de `src/types.ts`, onde está o cliente HTTP. Esse limite é aplicado pelo Vitest no passo de testes do job Frontend. Não é cobertura das telas React: testes de componentes e navegador ainda precisam ser ampliados.
+A cobertura Python inclui linhas e ramos de `backend/domain.py`, `backend/application.py`, `backend/strategy.py` e `backend/rules.py`. O adaptador PostgreSQL (`backend/repository.py`, `backend/schema.py`) e a API têm verificação de integração separada, sem entrar nessa porcentagem. O frontend exige 90% em linhas, ramos, funções e instruções de `src/types.ts`, onde está o cliente HTTP. Esse limite é aplicado pelo Vitest no passo de testes do job Frontend. Não é cobertura das telas React: testes de componentes e navegador ainda precisam ser ampliados.
 
 Os testes verificam validação de entradas, transições, atualização parcial, bloqueio de troca de percurso após transcrição, pendências documentais, horários transcritos e manutenção das limitações clínicas. No cliente HTTP, verificam leituras, erros e preservação da chave de idempotência ao repetir uma gravação incerta. O teste PostgreSQL verifica persistência, concorrência, idempotência e rollback de alterações inválidas.
 
