@@ -1,9 +1,7 @@
 from datetime import date
 from uuid import uuid4
-
 from sqlalchemy import MetaData, select
 from sqlalchemy.dialects.postgresql import insert
-
 from .application import CONTEXT
 from .domain import MED_KEYS, normalize
 

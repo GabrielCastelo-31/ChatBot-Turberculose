@@ -227,3 +227,5 @@ output/
 
 
 frontend/node_modules/
+frontend/coverage/
+reports/

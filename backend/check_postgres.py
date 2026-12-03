@@ -1,4 +1,4 @@
-"""Verificação da API em execução com registros fictícios, inclusive rollback e concorrência."""
+"""Verificação da API em execução com registros de teste, inclusive rollback e concorrência."""
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -6,7 +6,6 @@ from threading import Barrier
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
-
 from sqlalchemy import create_engine, text
 
 

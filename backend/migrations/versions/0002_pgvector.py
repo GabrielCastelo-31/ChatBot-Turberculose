@@ -1,4 +1,4 @@
-"""Habilita o tipo vector no banco da demonstração."""
+"""Habilita o tipo vector no banco da aplicação."""
 from alembic import op
 
 revision = "0002"

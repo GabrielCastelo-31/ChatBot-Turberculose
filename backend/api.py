@@ -2,13 +2,11 @@ import os
 from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import UUID
-
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, select
-
 from .application import Atendimento
 from .domain import InputError
 from .repository import PostgresRepository
@@ -85,7 +83,7 @@ async def lifespan(app):
     engine.dispose()
 
 
-app = FastAPI(title="Atendimento fictício TB/ILTB", lifespan=lifespan, openapi_url="/api/openapi.json",
+app = FastAPI(title="Atendimento farmacêutico TB/ILTB", lifespan=lifespan, openapi_url="/api/openapi.json",
               docs_url=None, redoc_url=None)
 
 

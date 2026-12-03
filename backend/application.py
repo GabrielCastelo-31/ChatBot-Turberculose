@@ -1,5 +1,4 @@
 from typing import Callable, Protocol
-
 from .domain import FIELD_KEYS, InputError, normalize, review, text_value
 from .strategy import STRATEGIES
 

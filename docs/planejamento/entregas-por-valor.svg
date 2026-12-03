@@ -17,7 +17,7 @@
 <path fill="#eff5f7" stroke="#c4d2d9" d="M317.81,-730.61C317.81,-730.61 18.38,-730.61 18.38,-730.61 12.38,-730.61 6.38,-724.61 6.38,-718.61 6.38,-718.61 6.38,-664.94 6.38,-664.94 6.38,-658.94 12.38,-652.94 18.38,-652.94 18.38,-652.94 317.81,-652.94 317.81,-652.94 323.81,-652.94 329.81,-658.94 329.81,-664.94 329.81,-664.94 329.81,-718.61 329.81,-718.61 329.81,-724.61 323.81,-730.61 317.81,-730.61"/>
 <text xml:space="preserve" text-anchor="middle" x="168.09" y="-704.35" font-family="DejaVu Sans" font-size="14.00" fill="#173c4b">20/11/2026 &#160;Fluxo básico</text>
 <text xml:space="preserve" text-anchor="middle" x="168.09" y="-687.1" font-family="DejaVu Sans" font-size="14.00" fill="#173c4b">Atendimento, dados mínimos e prescrição</text>
-<text xml:space="preserve" text-anchor="middle" x="168.09" y="-669.85" font-family="DejaVu Sans" font-size="14.00" fill="#173c4b">Demonstração com dados fictícios</text>
+<text xml:space="preserve" text-anchor="middle" x="168.09" y="-669.85" font-family="DejaVu Sans" font-size="14.00" fill="#173c4b">Fluxo de atendimento farmacêutico</text>
 </g>
 <!-- B -->
 <g id="node2" class="node">
