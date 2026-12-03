@@ -1,6 +1,6 @@
 # Integração contínua
 
-O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na `main` e acionamento manual no GitHub Actions. Não publica imagens nem executa deploy. Não exige credenciais de hospedagem ou acesso ao banco da demonstração.
+O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na `main` e acionamento manual no GitHub Actions. Não publica imagens nem executa deploy. Não exige credenciais de hospedagem ou acesso ao banco da aplicação.
 
 | Check | Critério de aprovação |
 | --- | --- |
@@ -37,7 +37,7 @@ Os testes verificam validação de entradas, transições, atualização parcial
 Use Python 3.12 e Node 22 atualizado (mínimo 22.13 para as ferramentas de lint). Na raiz:
 
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements-dev.txt
 npm ci --prefix frontend --prefer-offline --no-audit
 
@@ -60,7 +60,56 @@ docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml exec -T ba
 docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml down --volumes --remove-orphans
 ```
 
-Execute o último comando mesmo se o teste falhar. Esse arquivo Compose é independente do ambiente de desenvolvimento: banco em memória temporária, credenciais fictícias, porta HTTP dinâmica e nenhum volume persistente compartilhado. O banco é apagado ao remover o contêiner. O workflow também verifica o frontend e o endpoint `/api/roteiro` pela porta dinâmica para testar o encaminhamento do Nginx.
+Execute o último comando mesmo se o teste falhar. Esse arquivo Compose é independente do ambiente de desenvolvimento: banco em memória temporária, credenciais exclusivas de teste, porta HTTP dinâmica e nenhum volume persistente compartilhado. O banco é apagado ao remover o contêiner. O workflow também verifica o frontend e o endpoint `/api/roteiro` pela porta dinâmica para testar o encaminhamento do Nginx.
+
+## Procedimento de pré-commit
+
+1. Inspecione `git status --short`, `git diff` e `git diff --cached`. Identifique os componentes afetados e mantenha alterações de outras tarefas fora do commit.
+2. Confira `python3.12 --version`, `.venv/bin/python --version` e `node --version`. Um `.venv` já existente mantém a versão com que foi criado; o comando de criação não garante a migração de um ambiente antigo. Se houver divergência, prepare outro ambiente Python 3.12 e use seu interpretador nos comandos. Registre quando uma validação local usar runtime diferente do CI.
+3. Instale as dependências pelos comandos acima. `make install` usa apenas os requisitos de execução Python e `npm install`: ele não prepara sozinho o conjunto de ferramentas de CI. `make setup` e os scripts `tests/browser.cjs`/`server.py` citados nas seções históricas do README não são o procedimento atual.
+4. Execute os checks da tabela abaixo. Um comando com saída diferente de zero é falha; corrija a causa ou relate o impedimento. Preserve os limites de cobertura e as regras configuradas ao corrigir o código.
+5. Revise o diff final, execute `git diff --check` e confira o index antes de criar o commit. Inclua apenas arquivos da tarefa, sem `.env`, caches, relatórios gerados ou dados de atendimento. Informe quais checks passaram e quais ficaram pendentes.
+
+| Mudança | Verificação antes do commit |
+| --- | --- |
+| Código ou testes Python | Ruff, pytest com cobertura e `pip check`, usando os comandos da seção anterior. |
+| Código ou testes frontend | ESLint, TypeScript, Vitest com cobertura e build do frontend. |
+| Dependências Python | Instalação em ambiente Python 3.12 limpo, checks de backend e build/integração quando afetar a aplicação empacotada. |
+| Dependências Node | Instalação com `npm ci`, checks de frontend, `npm audit --audit-level=high` e build. Inclua o lockfile atualizado quando o manifesto mudar. |
+| API, repositório PostgreSQL ou migrações | Checks de backend e integração descartável; alterações de contrato também exigem os checks do frontend consumidor. |
+| Dockerfiles, Nginx ou Compose de CI | Build com Bake e integração com `--no-build`, incluindo verificações HTTP e limpeza. |
+| Workflow | Actionlint, revisão de `needs`, anchors, cache, diretórios e artefatos; execute os comandos ou builds cujo comportamento foi alterado. |
+| Somente documentação | Links, consistência com as configurações e `git diff --check`. |
+
+Para validar o YAML, use `actionlint .github/workflows/ci.yml` com actionlint instalado. Ele valida a sintaxe do workflow, mas não executa as actions nem comprova o funcionamento dos serviços de cache. Backend e Frontend devem permanecer independentes; Build and integration deve depender de ambos.
+
+Para reproduzir a verificação HTTP depois de iniciar a stack, execute na raiz com Bash:
+
+```sh
+set -euo pipefail
+address=$(docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml port frontend 8080)
+curl --fail --silent --show-error "http://${address}/" > /dev/null
+curl --fail --silent --show-error "http://${address}/api/roteiro" | python3.12 -c 'import json,sys; assert set(json.load(sys.stdin)["esquemas"]) == {"tb", "iltb"}'
+```
+
+Ao terminar, execute o comando `down` da seção anterior mesmo se a integração falhar. Use um nome de projeto Compose exclusivo se outra pessoa ou agente estiver validando em paralelo. Evite builds simultâneos que sobrescrevam as mesmas tags locais `tb-ci-backend:local` e `tb-ci-frontend:local`; essas tags são compartilhadas pelo daemon, independentemente do nome do projeto Compose.
+
+## Fontes de configuração e armadilhas
+
+| Fonte versionada | Como usar |
+| --- | --- |
+| `pyproject.toml` | Fonte das regras Ruff, ordenação de imports, descoberta pytest e cobertura Python. A ordenação isort está configurada sem linhas vazias entre grupos de imports; siga o resultado de `ruff check backend`. |
+| `backend/requirements-dev.txt` | Inclui os requisitos da aplicação e as ferramentas de teste/lint. Use para reproduzir os checks Python. |
+| `frontend/package.json` e `frontend/package-lock.json` | Scripts e dependências Node; `npm ci` exige concordância entre ambos. |
+| `frontend/eslint.config.mjs` | ESLint e regras de hooks; o script trata avisos como falha. |
+| `frontend/tsconfig.json` | TypeScript em modo estrito; `typecheck` verifica tipos sem emitir arquivos. |
+| `frontend/vitest.config.ts` | Descoberta de testes e limites de cobertura do cliente HTTP. |
+| `.github/workflows/ci.yml` | Runtimes, jobs, passos, permissões, caches e publicação dos relatórios. Nomes de passos não implementam regras: os comandos e as configurações das ferramentas fazem isso. |
+| `compose.ci.yaml` | Stack isolada com dados de teste; independente do Compose da aplicação e do `.env` local. |
+
+Uma suíte vazia, um build isolado ou cobertura de um subconjunto não comprovam toda a aplicação. Confira os arquivos medidos na seção **Escopo da cobertura**. `pip check` verifica compatibilidade, não vulnerabilidades. A auditoria npm consulta um serviço externo; registre indisponibilidade de rede como impedimento, sem anunciar aprovação.
+
+As validações registradas abaixo são históricas. Mudanças posteriores no worktree, nos manifests ou nas configurações exigem os checks correspondentes; os números anteriores não comprovam o estado atual. Para afirmar CI remoto aprovado, confira a execução do GitHub no commit/ref relevante, incluindo os três jobs e os artefatos. Este documento não comprova que checks obrigatórios foram ativados nem que o cache remoto foi medido.
 
 ## Ativar os checks obrigatórios
 

@@ -17,7 +17,7 @@ Base: versão 0.2 dos requisitos. Os 49 IDs e suas prioridades MoSCoW foram mant
 
 ## Ordem atual e primeira fatia
 
-A ordem por valor, os marcos e as pendências estão em `cronograma-semanal.md`. A primeira demonstração reúne abertura de atendimento, dados mínimos, checklist e prescrição, com dados fictícios e decisão manual. RAG é introduzido na semana 3, seguido das validações de esquema, dose e interações. A geração e a aprovação completas de documentos seguem as semanas 9 e 10; não há fatias US-037a/US-042a adicionais contabilizadas antecipadamente.
+A ordem por valor, os marcos e as pendências estão em `cronograma-semanal.md`. A primeira demonstração reúne abertura de atendimento, dados mínimos, checklist e prescrição, com decisão manual do farmacêutico. RAG é introduzido na semana 3, seguido das validações de esquema, dose e interações. A geração e a aprovação completas de documentos seguem as semanas 9 e 10; não há fatias US-037a/US-042a adicionais contabilizadas antecipadamente.
 
 Privacidade, auditoria e acessibilidade têm controles mínimos desde a primeira fatia e consolidação posterior. A introdução antecipada de uma HU não remove as dependências necessárias ao seu aceite integral. Para as pendências por HU e os critérios de liberação, consulte o cronograma.
 
@@ -131,7 +131,7 @@ IDs nas colunas de predecessoras são US-xxx. Nível topológico é somente a di
 
 ## Marcos externos de liberação
 
-- **G-DADOS — Política de dados aprovada:** Bloqueia uso com dados reais; desenvolvimento e demonstração com dados fictícios podem continuar.
+- **G-DADOS — Política de dados aprovada:** A operação com dados de pacientes depende da política institucional aprovada; desenvolvimento e testes automatizados usam ambientes de teste isolados.
 - **G-CLINICA — Escopo e conteúdo clínico aprovados:** Bloqueia ativação de cada regra clínica não revisada; não exige laboratório nem matriz inteira para desenvolver.
 - **G-TDO — Modalidade digital aprovada:** Somente captura/modalidade digital da US-028; manter alternativa sem gravação.
 

@@ -10,7 +10,7 @@ Cada serviço organiza seu núcleo segundo **Ports and Adapters**. Uma porta des
 
 | Decisão | Responsabilidade no assistente | Como verificar na implementação |
 | --- | --- | --- |
-| **Strategy** para o roteiro por doença | O caso de uso delega ao roteiro selecionado o cálculo das etapas, opções e ações permitidas. O primeiro módulo implementa os percursos TB ativa e ILTB. A equipe técnica registra cada novo módulo no ponto de composição da aplicação. | Usar um roteiro fictício em teste para exercitar o mesmo caso de uso, sem acrescentar condicionais por doença ao controlador HTTP. |
+| **Strategy** para o roteiro por doença | O caso de uso delega ao roteiro selecionado o cálculo das etapas, opções e ações permitidas. O primeiro módulo implementa os percursos TB ativa e ILTB. A equipe técnica registra cada novo módulo no ponto de composição da aplicação. | Usar um roteiro de teste para exercitar o mesmo caso de uso, sem acrescentar condicionais por doença ao controlador HTTP. |
 | **Adapter** nas integrações | O adaptador HTTP assistencial recebe ações do React. Um cliente HTTP implementa a porta de consulta documental. Do lado do RAG há adaptadores distintos para recuperação em pgvector, embeddings e geração de respostas. | Na revisão da prescrição, testar a permissão de consultar fontes com um adaptador de RAG controlado. Em uma etapa sem essa ação, verificar que nenhuma chamada ocorre. |
 | **Repository** para o atendimento | Os casos de uso carregam e salvam o atendimento por uma interface no vocabulário do domínio. O adaptador PostgreSQL traduz o registro persistido em estado do atendimento. | Exercitar salvar e retomar com um repositório em memória e verificar o mesmo contrato com PostgreSQL em teste de integração. |
 | **Injeção de dependências** na inicialização | A inicialização conecta os casos de uso aos adaptadores concretos. As dependências entram explicitamente nos construtores ou funções em Python. | Instanciar o caso de uso de revisão em teste sem iniciar FastAPI, conectar ao banco ou configurar uma chave de IA. |
@@ -31,7 +31,7 @@ Na migração do protótipo, a função [review](../server.py#L114) é candidata
 
 ## Primeiro incremento aprovado
 
-Com dados fictícios, a demonstração deve permitir executar `make setup`, abrir um atendimento (US-002), registrar os dados mínimos disponíveis (US-005), conferir a documentação (US-003), revisar a prescrição (US-012) e retomar o registro salvo em PostgreSQL. O React segue o Figma Make e as opções que o backend autoriza para o roteiro. Essa fatia opera sem credenciais de IA.
+A aplicação deve permitir executar `make setup`, abrir um atendimento (US-002), registrar os dados mínimos disponíveis (US-005), conferir a documentação (US-003), revisar a prescrição (US-012) e retomar o registro salvo em PostgreSQL. O React segue o Figma Make e as opções que o backend autoriza para o roteiro. Essa fatia opera sem credenciais de IA.
 
 A verificação deve incluir a retomada após reiniciar os serviços, a continuidade do fluxo com dados opcionais ausentes, pendências documentais visíveis e a revisão profissional da prescrição. Usar os testes do protótipo como referência de comportamento e conferir teclado, celular e erros da API na nova interface. As pendências para aceite integral continuam descritas no [cronograma](../planejamento/cronograma-semanal.md) e no [README do protótipo](../README.md).
 

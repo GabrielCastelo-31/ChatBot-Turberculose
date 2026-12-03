@@ -139,7 +139,7 @@ def test_known_medications_must_match_route_and_concentration(service, medicatio
 def test_complete_documentation_does_not_claim_clinical_validation():
     record = normalize({"tipo": "iltb", "situacao": "curso", "idade": 30, "peso": 70,
                         "documentos": dict.fromkeys(["foto", "sus", "prescricao"], "presente"),
-                        "prescricao": {"prescritor": "Profissional fictício", "emissao": "2020-01-01", "vias": 2,
+                        "prescricao": {"prescritor": "Prescritor de teste", "emissao": "2020-01-01", "vias": 2,
                                        "validade_profissional": "regular", "medicamentos": [{
                                            "nome": "Isoniazida", "forma": "Comprimido", "concentracao": "100 mg",
                                            "dose": "transcrita", "frequencia": "transcrita", "duracao": "transcrita",

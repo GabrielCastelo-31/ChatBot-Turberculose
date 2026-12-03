@@ -1,4 +1,4 @@
-"""DER inicial do atendimento fictício."""
+"""DER inicial do atendimento farmacêutico."""
 from alembic import op
 
 revision = "0001"

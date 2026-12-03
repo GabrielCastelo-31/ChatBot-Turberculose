@@ -9,7 +9,7 @@ Início: 13/11/2026. Implementação nominal: 12/02/2027. Entrega: 19/02/2027. C
 - Prioridade aprovada pelo usuário: fluxo básico primeiro, validações automatizadas em seguida e RAG antecipado para a semana 3.
 - Início em 13/11/2026, quatro HUs por semana como hipótese de capacidade. Implementação nominal 12/02/2027 e entrega 19/02/2027. Datas não descontam feriados ou recesso.
 - As primeiras semanas entregam fatias integradas das HUs. Introdução não equivale a aceite integral: predecessoras ainda incompletas são registradas na coluna de pendências e no JSON. Não contar a mesma HU novamente ao integrar seus complementos.
-- Desde a semana 1 incluir como tarefas das entregas: minimização de dados, persistência protegida, eventos básicos de auditoria, acessibilidade e contratos de identificação. Até conta/permissões e política institucional validadas, demonstrações apenas com dados fictícios; não liberar dados reais por antecipação de fluxo.
+- Desde a semana 1 incluir como tarefas das entregas: minimização de dados, persistência protegida, eventos básicos de auditoria, acessibilidade e contratos de identificação. A implantação com pacientes depende de contas, permissões e política institucional validadas; o planejamento de funcionalidades não substitui a aprovação desses controles.
 - US-047, US-048 e US-049 na semana 11 consolidam gestão, auditoria completa e acessibilidade transversal. Não postergar seus controles mínimos até essa semana. US-045/046 têm fontes e precedência mínimas aprovadas antes de qualquer resposta RAG ou regra clínica.
 - US-044 deve implementar RAG com indexação de documentos aprovados, recuperação, resposta com fonte/versão, abstenção sem evidência e testes de fidelidade. Não tratar uma conversa genérica com LLM como cumprimento dessa HU. Respostas consultivas não acionam dispensação ou alteram prescrição.
 - Exames continuam opcionais. As regras automatizadas só executam análises sustentadas pelos dados, com limites de cobertura explícitos.
@@ -39,7 +39,7 @@ O acumulado conta HUs introduzidas; não representa aceite integral quando há p
 
 ## Marcos
 
-- **20/11/2026 — Fluxo básico utilizável em demonstração:** Abrir atendimento, dados mínimos, checklist e prescrição; dados fictícios e decisão manual.
+- **20/11/2026 — Fluxo básico utilizável em demonstração:** Abrir atendimento, dados mínimos, checklist e prescrição; registros de teste e decisão manual.
 - **04/12/2026 — RAG com fontes:** Consulta documental recuperada e citada, com abstenção e limites explícitos.
 - **11/12/2026 — Validações de esquema, dose e interações:** Ferramentas determinísticas aprovadas como apoio ao farmacêutico.
 - **08/01/2027 — Condutas e dispensação:** Resumo dos PRMs, confirmação profissional e cobertura.

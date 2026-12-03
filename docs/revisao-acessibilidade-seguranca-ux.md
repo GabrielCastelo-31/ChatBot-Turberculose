@@ -1,10 +1,10 @@
 # Revisão do protótipo: requisitos, WCAG 2.0, segurança/LGPD e Nielsen
 
-**Data:** 16/11/2026. **Escopo:** fluxo local da semana 1 (`US-002`, `US-005`, `US-003`, `US-012`) e controles iniciais de `US-047`–`US-049`. Testes com dados fictícios em navegador Chromium, larguras de 320, 390 e 768 px, teclado e ampliação de texto a 200%. Esta revisão não é homologação clínica, jurídica ou declaração de conformidade WCAG. Após as capturas, o campo de identificador interno digitado foi retirado por solicitação do usuário; as imagens registram o estado anterior desse campo.
+**Data:** 16/11/2026. **Escopo:** fluxo local da semana 1 (`US-002`, `US-005`, `US-003`, `US-012`) e controles iniciais de `US-047`–`US-049`. Testes com registros de teste em navegador Chromium, larguras de 320, 390 e 768 px, teclado e ampliação de texto a 200%. Esta revisão não é homologação clínica, jurídica ou declaração de conformidade WCAG. Após as capturas, o campo de identificador interno digitado foi retirado por solicitação do usuário; as imagens registram o estado anterior desse campo.
 
 ## Evidência visual do fluxo antes dos ajustes
 
-1. [Início](../output/auditoria-2026-11-16/01-inicio.png): seleção clara de TB/ILTB e situação; aviso de uso fictício visível.
+1. [Início](../output/auditoria-2026-11-16/01-inicio.png): seleção clara de TB/ILTB e situação; aviso de operação visível na versão revisada.
 2. [Erro no início](../output/auditoria-2026-11-16/02-erro-inicio.png): erro textual e foco no primeiro campo; faltava associação programática entre o campo e a mensagem.
 3. [Dados mínimos](../output/auditoria-2026-11-16/03-dados.png): idade/peso opcionais e unidades explícitas.
 4. [Documentos](../output/auditoria-2026-11-16/04-documentos.png): ausência e incompletude visíveis; o selo `US-003` quebrava em duas linhas.
@@ -23,7 +23,7 @@ As capturas [erro após ajuste](../output/auditoria-2026-11-16/09-erro-depois.pn
 | US-005 | Idade e peso opcionais validados; ausência permite continuar e torna dose não avaliável; ID técnico gerado automaticamente | Vínculo por identificador interno adiado por solicitação do usuário. Não há regra de dose aprovada ou uso com dados reais. |
 | US-003 | Quatro estados (`presente`, `ausente`, `incompleto`, `nao_informado`) e pendências sem bloqueio | Não há decisão de dispensação. |
 | US-012 | Campos da prescrição, divergência de horários e validade registrada pelo profissional; conteúdo prescrito preservado | Não há regra automática de prazo, adequação de esquema ou dose. |
-| RT-01/03, US-047–049 | Aviso de dados fictícios, mínimo de campos, servidor local, sem disco/log de conteúdo, interface responsiva e sem dependência de cor para alertas | Contas, permissões, retenção, auditoria completa e homologação institucional continuam ausentes. |
+| RT-01/03, US-047–049 | Aviso de operação, mínimo de campos, servidor local, sem disco/log de conteúdo, interface responsiva e sem dependência de cor para alertas | Contas, permissões, retenção, auditoria completa e homologação institucional continuam ausentes. |
 
 Base: [requisitos v0.2](../Requisitos_Chatbot_Tuberculose_v0.2_revisado.md) e [cronograma vigente](../planejamento/cronograma-semanal.md).
 
@@ -70,7 +70,7 @@ Referência: [10 heurísticas de Nielsen, Nielsen Norman Group](https://www.nngr
 
 ## Segurança e LGPD: pendências para qualquer dado real
 
-**Bloqueio de uso real:** qualquer processo local ainda pode acessar e alterar atendimentos; não há contas individuais, revogação, autorização por perfil/unidade, TLS, persistência protegida, cópias de segurança, retenção/descarte aprovados, responsável real na auditoria ou canal de direitos. O ator `profissional-demo` não comprova autoria. O aviso “use dados fictícios” é uma regra de operação da demonstração, não um controle capaz de detectar dados reais. Estes itens correspondem a RT-01/03 e US-001/047/048. Não ativar uso real enquanto não forem implementados, testados e aprovados institucionalmente.
+**Bloqueio de uso real:** qualquer processo local ainda pode acessar e alterar atendimentos; não há contas individuais, revogação, autorização por perfil/unidade, TLS, persistência protegida, cópias de segurança, retenção/descarte aprovados, responsável real na auditoria ou canal de direitos. O ator `profissional-demo` não comprova autoria. Os avisos exibidos pela interface não substituem controles de acesso ou proteção dos registros de pacientes. Estes itens correspondem a RT-01/03 e US-001/047/048. Não ativar uso real enquanto não forem implementados, testados e aprovados institucionalmente.
 
 O protótipo já minimiza os campos, não grava atendimentos em disco, não envia dados a serviços externos e não registra conteúdo em logs técnicos. O armazenamento em memória se perde ao parar o processo e não oferece disponibilidade nem retenção institucional. Não se presumiu consentimento como base legal. A instituição precisa definir finalidade, necessidade, base legal aplicável, perfis, prazo de retenção, responsáveis e contato do titular antes de uma implantação. A [LGPD, arts. 6º e 46](https://anttlegis.antt.gov.br/action/ActionDatalegis.php?acao=abrirTextoAto&cod_menu=5408&cod_modulo=161&link=S&numeroAto=00013709&orgao=NI&seqAto=000&tipo=LEI&valorAno=2018) e o [guia da ANPD sobre segurança](https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes/processo-guia-orientativo-sobre-seguranca-da-informacao-para-agentes-de-tratamento-de-pequeno-porte.pdf) fundamentam esta separação entre demonstração e operação com dados pessoais.
 

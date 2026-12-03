@@ -21,7 +21,7 @@ const prompts: Record<string, string> = {
   documentos:
     "Qual é o estado de cada documento apresentado? A ausência permite continuar o registro.",
   prescricao:
-    "Transcreva a prescrição fictícia e registre os horários prescrito e planejado.",
+    "Transcreva a prescrição e registre os horários prescrito e planejado.",
   revisao: "Confira o registro, as pendências e as limitações da revisão.",
 };
 const situations = ["inicio", "curso", "concluido"];
@@ -182,15 +182,14 @@ function App() {
           </span>
           <div>
             <strong>Assistente TB e ILTB</strong>
-            <small>Atendimento em conversa · demonstração</small>
+            <small>Atendimento farmacêutico em conversa</small>
           </div>
         </div>
       </header>
       <main id="main" className="layout">
         <div className="notice">
-          <strong>Use somente dados fictícios.</strong> Os atendimentos ficam
-          salvos neste computador. A revisão clínica e a decisão de dispensação
-          cabem ao farmacêutico.
+          <strong>Registre apenas as informações necessárias ao cuidado.</strong>{" "}
+          A revisão clínica e a decisão de dispensação cabem ao farmacêutico.
         </div>
         <section className="workspace">
           <div className="heading">
@@ -212,10 +211,10 @@ function App() {
             {screen === "access" && (
               <section className="chooser">
                 <h2>Identificação profissional</h2>
-                <p>Profissional de demonstração · Unidade de demonstração</p>
                 <p>
-                  O registro de auditoria associa as alterações a esse contexto
-                  fictício.
+                  A identificação individual do profissional e da unidade ainda
+                  precisa ser configurada. Os eventos de auditoria usam
+                  identificadores fixos nesta versão.
                 </p>
                 <button
                   className="primary"
@@ -226,9 +225,10 @@ function App() {
                 <dialog ref={privacy} aria-labelledby="privacy-title">
                   <h2 id="privacy-title">Aviso de privacidade</h2>
                   <p>
-                    Use somente dados fictícios. A auditoria registra o
-                    identificador técnico, o evento, o horário, o ator e a
-                    unidade de demonstração.
+                    Os atendimentos contêm informações de saúde. A auditoria
+                    registra o identificador técnico, o evento, o horário e os
+                    identificadores de ator e unidade. Nesta versão, esses
+                    identificadores ainda não comprovam autoria individual.
                   </p>
                   <button
                     className="primary"

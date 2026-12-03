@@ -83,7 +83,7 @@ async def lifespan(app):
     engine.dispose()
 
 
-app = FastAPI(title="Atendimento fictício TB/ILTB", lifespan=lifespan, openapi_url="/api/openapi.json",
+app = FastAPI(title="Atendimento farmacêutico TB/ILTB", lifespan=lifespan, openapi_url="/api/openapi.json",
               docs_url=None, redoc_url=None)
 
 
