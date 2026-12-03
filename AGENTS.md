@@ -2,6 +2,8 @@
 
 Este repositório contém um sistema de apoio ao atendimento de TB/ILTB destinado a farmacêuticos e pacientes reais. Validação de software não equivale a validação clínica ou autorização de uso assistencial.
 
+Para alterar roteiro, contrato REST, persistência ou consulta documental, siga o [guia de arquitetura por tarefa](docs/arquitetura.md).
+
 ## Antes de editar e de fazer commit
 
 1. Leia [docs/ci.md](docs/ci.md), especialmente **Procedimento de pré-commit**, antes de alterar código, dependências, testes, lint, cobertura ou CI, e antes de preparar um commit. Execute os checks indicados para os componentes afetados.
