@@ -13,7 +13,7 @@ addopts = "--strict-config --strict-markers"
 [tool.coverage.run]
 branch = true
 relative_files = true
-source = ["backend.domain", "backend.application", "backend.strategy"]
+source = ["backend.domain", "backend.application", "backend.strategy", "backend.rules"]
 
 [tool.coverage.report]
 show_missing = true

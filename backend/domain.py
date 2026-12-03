@@ -1,5 +1,6 @@
 import re
 from datetime import date
+from .rules import formatar_revisao, montar_revisao_padrao
 
 DOC_KEYS = ("foto", "sus", "prescricao")
 DOC_STATES = {"presente", "ausente", "incompleto", "nao_informado"}
@@ -49,17 +50,29 @@ def normalize_medication(value, index):
     return result
 
 
-def normalize(record):
+def empty_prescription():
+    return {
+        "prescritor": "",
+        "emissao": "",
+        "vias": None,
+        "medicamentos": [],
+        "validade_profissional": "pendente",
+    }
+
+
+def normalize(record, *, allowed_kinds=("tb", "iltb"), checklist_keys=DOC_KEYS):
     if not isinstance(record, dict) or set(record) - FIELD_KEYS:
         raise InputError("Campos do atendimento inválidos.")
-    if record.get("tipo") not in ("tb", "iltb"):
-        raise InputError("Selecione TB ativa ou ILTB.")
+    if record.get("tipo") not in allowed_kinds:
+        if tuple(allowed_kinds) == ("tb", "iltb"):
+            raise InputError("Selecione TB ativa ou ILTB.")
+        raise InputError("Percurso de cuidado inválido.")
     if record.get("situacao") not in ("inicio", "curso", "concluido"):
         raise InputError("Selecione a situação do tratamento.")
     documents = record.get("documentos", {})
-    if not isinstance(documents, dict) or set(documents) - set(DOC_KEYS):
+    if not isinstance(documents, dict) or set(documents) - set(checklist_keys):
         raise InputError("Checklist documental inválido.")
-    documents = {key: documents.get(key, "nao_informado") for key in DOC_KEYS}
+    documents = {key: documents.get(key, "nao_informado") for key in checklist_keys}
     if any(not isinstance(value, str) or value not in DOC_STATES for value in documents.values()):
         raise InputError("Estado documental inválido.")
     prescription = record.get("prescricao", {})
@@ -96,38 +109,6 @@ def normalize(record):
 
 
 def review(record):
-    pending = []
-    limitations = [
-        "Esquema, dose, interações e segurança clínica não foram avaliados neste protótipo.",
-        "Prazo de validade da receita depende das diretrizes aplicáveis e da revisão profissional.",
-    ]
-    if record["idade"] is None or record["peso"] is None:
-        limitations.append("Dose não avaliável: idade ou peso ausente.")
-    for key, label in (("foto", "Documento com foto"), ("sus", "Cartão do SUS"), ("prescricao", "Prescrição")):
-        if record["documentos"][key] != "presente":
-            pending.append(f"{label}: {record['documentos'][key].replace('_', ' ')}.")
-    p = record["prescricao"]
-    for key, label in (("prescritor", "Prescritor"), ("emissao", "Data de emissão")):
-        if not p[key]:
-            pending.append(f"Prescrição: {label.lower()} não informado.")
-    if p["vias"] is None or p["vias"] < 2:
-        pending.append("Prescrição: duas vias não confirmadas.")
-    if not p["medicamentos"]:
-        pending.append("Prescrição: nenhum medicamento registrado.")
-    for i, med in enumerate(p["medicamentos"], 1):
-        for key, label in (("nome", "nome"), ("forma", "forma"), ("concentracao", "concentração"), ("dose", "dose"), ("frequencia", "frequência"), ("duracao", "duração")):
-            if not med[key]:
-                pending.append(f"Medicamento {i}: {label} não informado.")
-        if med["horario_prescrito"] and med["horario_planejado"] and med["horario_prescrito"] != med["horario_planejado"]:
-            pending.append(f"Medicamento {i}: horário planejado diverge do prescrito; revisar aprazamento.")
-        elif not med["horario_prescrito"] or not med["horario_planejado"]:
-            limitations.append(f"Medicamento {i}: aprazamento não comparável sem os dois horários.")
-    if p["validade_profissional"] == "pendente":
-        pending.append("Validade da prescrição: revisão profissional pendente.")
-    elif p["validade_profissional"] == "irregular":
-        pending.append("Validade da prescrição: marcada irregular pelo profissional.")
-    elif record["documentos"]["prescricao"] != "presente":
-        pending.append("Validade marcada regular sem prescrição presente; confirmar a conferência documental.")
-    return {"pendencias": pending, "limitacoes": limitations}
+    return formatar_revisao(montar_revisao_padrao().avaliar(record))
 
 

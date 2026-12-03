@@ -4,25 +4,21 @@ Sistema de apoio ao atendimento farmacêutico de TB e ILTB, destinado ao uso por
 
 ## Integração contínua
 
-O [workflow CI](.github/workflows/ci.yml) valida pull requests e a `main` com os jobs **Backend e Frontend em paralelo**, seguidos por **Build and integration**. Tests, Lint e Quality aparecem como passos de cada componente; caches de dependências e de camadas Docker reaproveitam downloads e etapas do build. Inclui Pytest, Vitest, Ruff, ESLint, cobertura, TypeScript, auditoria npm e build das duas imagens com integração em PostgreSQL descartável. Consulte [os comandos locais, limites da cobertura e configuração dos checks obrigatórios](docs/ci.md). Os comandos de testes e `make setup` nas seções históricas abaixo descrevem a entrega anterior; a configuração atual de CI está em `docs/ci.md`.
+O [workflow CI](.github/workflows/ci.yml) valida pull requests e a `main` com os jobs **Backend e Frontend em paralelo**, seguidos por **Build and integration**. Tests, Lint e Quality aparecem como passos de cada componente; caches de dependências e de camadas Docker reaproveitam downloads e etapas do build. Inclui Pytest, Vitest, Ruff, ESLint, cobertura, TypeScript, auditoria npm e build das duas imagens com integração em PostgreSQL descartável. Consulte [os comandos locais, limites da cobertura e configuração dos checks obrigatórios](docs/ci.md).
 
 ## Executar a aplicação local
 
-Com Docker Compose e Make instalados, execute na raiz:
+Com Python, Node, npm, Make e Docker Compose disponíveis, execute na raiz:
 
 ```sh
-make setup
+make dev
 ```
 
-Abra [a aplicação local](http://127.0.0.1:8765). O setup constrói a interface React e a API FastAPI, aguarda o PostgreSQL, aplica as migrações Alembic e verifica a saúde dos serviços. Para escolher outra porta, execute `FRONTEND_PORT=8876 make setup`. O volume nomeado `atendimentos` preserva os registros ao repetir o setup ou parar os contêineres com `docker compose stop`. A interface ainda usa identificadores fixos de ator e unidade, sem autenticação individual, e dispensa credenciais de IA.
+O alvo prepara o ambiente local e aguarda a saúde dos serviços. Para reconstruir as imagens após alterações de código, use `make build`. O backend aplica as migrações Alembic ao iniciar. O endereço usa a porta `FRONTEND_PORT` do ambiente local. Com o valor de [.env.example](.env.example), abra [a aplicação](http://127.0.0.1:8765) ou o [contrato OpenAPI](http://127.0.0.1:8765/api/openapi.json). Consulte os [alvos disponíveis](Makefile).
 
-Para demonstrar a entrega, abra um atendimento de TB ativa ou ILTB, deixe o peso em branco, marque um documento ausente e transcreva dois medicamentos com horários distintos. Na revisão, confira a pendência documental e a comparação de horários. Anote o ID exibido, execute `docker compose restart` seguido de `make setup` e use **Retomar** para reabrir o mesmo registro.
+Para verificar a retomada, abra um atendimento de teste, deixe o peso em branco, marque um documento ausente e transcreva dois medicamentos com horários distintos. Confira as pendências, anote o ID e execute `docker compose restart`. Após os serviços voltarem, use **Retomar** e confira a etapa e a ordem dos medicamentos. Os registros ficam no volume nomeado do PostgreSQL.
 
-O [DER editável e o dicionário de dados](docs/der-atendimento.md) descrevem a correspondência Consulta/Atendimento. O domínio, a estratégia de roteiro, os casos de uso e o adaptador PostgreSQL estão em `backend/`. O [contrato OpenAPI da instância local](http://127.0.0.1:8765/api/openapi.json) descreve a API. O PATCH aceita alterações parciais. Em comandos de navegação, a estratégia valida a etapa de origem, os campos alterados e a etapa de destino. Os itens de uma prescrição são enviados como lista ordenada.
-
-### Referência de regressão
-
-Execute `python3 server.py --port 8766` para abrir o protótipo anterior em paralelo. As interfaces [por etapas](http://127.0.0.1:8766/) e [em conversa](http://127.0.0.1:8766/chat.html) usam a memória desse processo. O comando `python3 -m unittest discover -s tests -v` exercita esse protótipo e o domínio da nova entrega.
+Para desenvolver uma história, consulte o [guia de arquitetura por tarefa](docs/arquitetura.md). Para reproduzir os testes de regressão e integração no banco descartável, siga o [procedimento de CI](docs/ci.md).
 
 ## Entrega e limites
 
@@ -38,9 +34,9 @@ O estado `concluido` indica a **situação informada do tratamento** (US-002); n
 ## Fontes consultadas
 
 - `Requisitos_Chatbot_Tuberculose_v0.2_revisado.md`, versão 0.2 de 09/11/2026: RT-01 a RT-03 e US-002, US-003, US-005, US-012.
-- `planejamento/cronograma-semanal.md`, semana 1, prazo 20/11/2026.
-- `Materiais_Tecnicos_tuberculose/Etapas para o Assistente de Dispensação- atualizando.docx`, trecho de boas-vindas, documentação e análise técnica da prescrição; documento em atualização.
-- `Materiais_Tecnicos_tuberculose/PROTOCOLO_CUIDADO_FARMACEUTICO_TB_ILTB_REVISADO.pdf`, seção 8.4.2, arquivo local com metadados de 23/09/2026. A seção remete os prazos de prescrição dos programas TB/ILTB às diretrizes específicas; por isso o protótipo pede a revisão profissional da validade e não infere um prazo único.
+- [Cronograma](docs/planejamento/cronograma-semanal.md), semana 1, prazo 20/11/2026.
+- [Etapas para o Assistente de Dispensação, versão Markdown](<Documentos_Tecnicos/Tuberculose/Etapas para o Assistente de Dispensação- atualizando.md>), trecho de boas-vindas, documentação e análise técnica da prescrição; documento em atualização.
+- `Documentos_Tecnicos/Tuberculose/PROTOCOLO_CUIDADO_FARMACEUTICO_TB_ILTB_REVISADO.pdf`, seção 8.4.2, arquivo local com metadados de 23/09/2026. A seção remete os prazos de prescrição dos programas TB/ILTB às diretrizes específicas; por isso o protótipo pede a revisão profissional da validade e não infere um prazo único.
 
 As opções de transcrição de esquema, nome, forma e concentração seguem o feedback de 23/11/2026 em `.feedbacks/Testes 01 - 23_11_2026.pdf`. O JavaScript do site publicado no Figma ainda apresentava uma lista de fases diferente. Nesta fatia prevalece a correção solicitada pelo farmacêutico. Após haver transcrição, a mudança entre TB ativa e ILTB fica bloqueada até a definição da política clínica. A interface ainda utiliza os mesmos identificadores fixos de ator e unidade para todas as alterações; o vínculo com a identidade profissional autenticada permanece pendente.
 
@@ -55,14 +51,7 @@ As opções de transcrição de esquema, nome, forma e concentração seguem o f
 | `node tests/browser.cjs` com Chromium e Playwright | TB ativa e ILTB em 1280 e 390 px. Verificados abertura pelo teclado, foco a cada etapa, rótulos, opções por percurso, dois medicamentos, documento ausente, retomada e largura da página. Após descartar uma resposta de gravação, a interface preservou a idade digitada e permitiu repetir a operação. |
 | `docker compose restart`, repetição de `make setup` e **Retomar** no navegador | Um registro de TB ativa voltou na revisão, com os dois medicamentos na mesma ordem. A comparação de todo o detalhe JSON antes e depois do reinício foi idêntica. |
 
-O teste de navegador cria quatro atendimentos de teste e salva capturas em `output/playwright/primeira-entrega/`. Para reproduzir em uma máquina com Node.js e sem Playwright instalado, use um diretório temporário para as ferramentas:
-
-```sh
-TB_BROWSER_TOOLS=$(mktemp -d)
-npm install --prefix "$TB_BROWSER_TOOLS" playwright
-"$TB_BROWSER_TOOLS/node_modules/.bin/playwright" install chromium
-NODE_PATH="$TB_BROWSER_TOOLS/node_modules" node tests/browser.cjs
-```
+Os comandos da tabela registram a execução de 26/11/2026. Os procedimentos aplicáveis ao checkout atual estão em [Integração contínua](docs/ci.md).
 
 ## Verificação da versão anterior
 

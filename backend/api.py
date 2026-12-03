@@ -7,10 +7,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, select
-from .application import Atendimento
+from .application import Atendimento, CachedRoteiroCatalog
 from .domain import InputError
-from .repository import PostgresRepository
-from .strategy import REGIMENS
+from .repository import PostgresRepository, PostgresRoteiroCatalog
 
 
 class Model(BaseModel):
@@ -18,7 +17,8 @@ class Model(BaseModel):
 
 
 class Opening(Model):
-    tipo: Literal["tb", "iltb"]
+    doenca: str = "tb"
+    tipo: str
     situacao: Literal["inicio", "curso", "concluido"]
     esquema: str = ""
 
@@ -43,9 +43,9 @@ class Prescription(Model):
 
 
 class Patch(Model):
-    tipo: Literal["tb", "iltb"] | None = None
+    tipo: str | None = None
     situacao: Literal["inicio", "curso", "concluido"] | None = None
-    etapa: Literal["dados", "documentos", "prescricao", "revisao"] | None = None
+    etapa: str | None = None
     esquema: str | None = None
     idade: int | str | None = None
     peso: float | str | None = None
@@ -78,7 +78,9 @@ class Detail(Summary):
 @asynccontextmanager
 async def lifespan(app):
     engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
-    app.state.service = Atendimento(PostgresRepository(engine))
+    app.state.engine = engine
+    catalog = CachedRoteiroCatalog(PostgresRoteiroCatalog(engine))
+    app.state.service = Atendimento(PostgresRepository(engine), catalog)
     yield
     engine.dispose()
 
@@ -115,19 +117,19 @@ async def missing(request, exc):
 
 @app.get("/health")
 def health(request: Request):
-    with request.app.state.service.repo.engine.connect() as conn:
+    with request.app.state.engine.connect() as conn:
         conn.execute(select(1))
     return {"ok": True}
 
 
 @app.get("/api/roteiro")
-def opening_options():
-    return {"esquemas": REGIMENS}
+def opening_options(request: Request, doenca: str = "tb"):
+    return request.app.state.service.opening_options(doenca)
 
 
 @app.get("/api/atendimentos", response_model=list[Summary])
 def list_records(request: Request):
-    return request.app.state.service.repo.list()
+    return request.app.state.service.list()
 
 
 @app.post("/api/atendimentos", status_code=201, response_model=Detail)

@@ -1,44 +1,34 @@
 # Arquitetura do assistente farmacêutico
 
-O sistema terá duas APIs FastAPI no mesmo repositório. O React acessa a API assistencial por REST/JSON. Essa API conduz o atendimento, persiste os registros em PostgreSQL e aciona a API interna do RAG apenas a pedido do farmacêutico, na revisão da prescrição ou na revisão de achados e condutas. Os contratos das duas APIs serão descritos em OpenAPI.
+A primeira entrega cobre abertura e retomada do atendimento, dados mínimos, checklist e transcrição da prescrição em TB ativa e ILTB (US-002, US-005, US-003 e US-012). O navegador acessa o React e a API pela mesma origem. O Nginx encaminha `/api/` ao FastAPI, e este persiste o atendimento no PostgreSQL. O ator e a unidade ainda são identificadores fixos de demonstração. [Compose local](../compose.yaml) · [Proxy](../frontend/nginx.conf) · [Escopo e pendências](../README.md#entrega-e-limites)
 
-## Padrão arquitetural e direção das dependências
+## Caminho de uma gravação
 
-Cada serviço organiza seu núcleo segundo **Ports and Adapters**. Uma porta descreve uma interação em termos da aplicação. Por exemplo, a operação de registrar a prescrição recebe dados da prescrição e devolve o estado da revisão. O adaptador FastAPI traduz a requisição HTTP para essa operação e converte o resultado em resposta. O caso de uso depende de uma porta para salvar o atendimento. O adaptador PostgreSQL implementa essa porta. Assim, durante a execução o caso de uso aciona o banco, mas a dependência de código aponta do adaptador para o contrato definido pela aplicação. [Cockburn, Hexagonal Architecture (2005)](https://alistair.cockburn.us/hexagonal-architecture)
+1. O [cliente React](../frontend/src/types.ts) envia o comando. O [adaptador FastAPI](../backend/api.py) valida o formato estrutural e delega à fachada [Atendimento](../backend/application.py). O ponto de composição é `lifespan`, que injeta `PostgresRepository` e `CachedRoteiroCatalog(PostgresRoteiroCatalog)` em `Atendimento`. Os modelos de entrada e saída alimentam o contrato em `/api/openapi.json`.
+2. Em [Atendimento.update](../backend/application.py), o caso de uso entrega à porta `Repository.change` uma função que carrega a versão do roteiro pela porta `RoteiroCatalog`, instancia o motor via `build_strategy` ([strategy.py](../backend/strategy.py)) e normaliza os dados no [domínio](../backend/domain.py). A estratégia valida a máquina de estados (`StepState`) e as opções do roteiro. Em um PATCH que inclui `etapa`, os demais campos enviados devem pertencer à etapa de origem.
+3. O [adaptador PostgreSQL](../backend/repository.py) usa o esquema declarativo SQLAlchemy Core ([schema.py](../backend/schema.py)), bloqueia a linha do atendimento antes de aplicar a alteração e grava os dados e o evento na mesma transação. O detalhe devolvido ao cliente recompõe a revisão via árvore `Composite` ([rules.py](../backend/rules.py)), as limitações, as opções e as ações permitidas. Use o [DER](der-atendimento.md) para identificar os dados persistidos.
 
-## Padrões de projeto escolhidos
+## Onde alterar e como verificar
 
-| Decisão | Responsabilidade no assistente | Como verificar na implementação |
-| --- | --- | --- |
-| **Strategy** para o roteiro por doença | O caso de uso delega ao roteiro selecionado o cálculo das etapas, opções e ações permitidas. O primeiro módulo implementa os percursos TB ativa e ILTB. A equipe técnica registra cada novo módulo no ponto de composição da aplicação. | Usar um roteiro de teste para exercitar o mesmo caso de uso, sem acrescentar condicionais por doença ao controlador HTTP. |
-| **Adapter** nas integrações | O adaptador HTTP assistencial recebe ações do React. Um cliente HTTP implementa a porta de consulta documental. Do lado do RAG há adaptadores distintos para recuperação em pgvector, embeddings e geração de respostas. | Na revisão da prescrição, testar a permissão de consultar fontes com um adaptador de RAG controlado. Em uma etapa sem essa ação, verificar que nenhuma chamada ocorre. |
-| **Repository** para o atendimento | Os casos de uso carregam e salvam o atendimento por uma interface no vocabulário do domínio. O adaptador PostgreSQL traduz o registro persistido em estado do atendimento. | Exercitar salvar e retomar com um repositório em memória e verificar o mesmo contrato com PostgreSQL em teste de integração. |
-| **Injeção de dependências** na inicialização | A inicialização conecta os casos de uso aos adaptadores concretos. As dependências entram explicitamente nos construtores ou funções em Python. | Instanciar o caso de uso de revisão em teste sem iniciar FastAPI, conectar ao banco ou configurar uma chave de IA. |
+| Tarefa | Caminho da mudança e critério de conclusão |
+| --- | --- |
+| Alterar opções de transcrição de TB/ILTB | Publique uma nova versão em `roteiro_versao` (com suas linhas em `roteiro_etapa`), mantendo `tb-v1` imutável para atendimentos anteriores; atualize também a fixture `default_tb_v1_spec` em [strategy.py](../backend/strategy.py) apenas se o cenário padrão de testes mudar. Confira `GET /api/roteiro?doenca=tb` e garanta que combinações incompatíveis sejam rejeitadas preservando o texto livre aceito pela API. |
+| Acrescentar campo à prescrição | Para um campo registrado, acompanhe o modelo Pydantic, a normalização e os valores iniciais, a mesclagem no caso de uso, o [esquema SQLAlchemy Core](../backend/schema.py), a gravação **e a releitura** pelo repositório, o tipo TypeScript e o controle na [interface](../frontend/src/main.tsx). Atualize o [DER](der-atendimento.md) e crie uma [migração Alembic](../backend/migrations/versions/) compatível com registros anteriores. Verifique o valor depois de salvar, alterar outro campo e retomar. Para uma pendência calculada a partir de dados existentes, adicione uma folha `RegraClinica` em [rules.py](../backend/rules.py) e teste sua remoção após corrigir o dado de origem. |
+| Introduzir outra doença | Cadastre a doença em `doenca` e publique sua versão em `roteiro_versao` + `roteiro_etapa` com `motor="declarativo-v1"` (coleta, opções, checklist e revisão documental sem novo código de motor) ou registre uma nova estratégia em `ENGINES` de [strategy.py](../backend/strategy.py) quando houver regras clínicas determinísticas próprias em [rules.py](../backend/rules.py). A API já aceita `doenca` em `GET /api/roteiro?doenca=...` e `POST /api/atendimentos` (default `"tb"`). Verifique abertura e retomada pelo novo roteiro e por um atendimento `tb-v1` já salvo. [ADR 0001](adr/0001-arquitetura-hexagonal.md) · [ADR 0004](adr/0004-roteiros-versionados-e-monolito-modular.md) |
+| Alterar uma avaliação assistencial | Identifique a HU, seus critérios e os dados necessários nos [requisitos](../Requisitos_Chatbot_Tuberculose_v0.2_revisado.md). Registre a edição, o trecho e o estado de aprovação da [fonte técnica](../Documentos_Tecnicos/Tuberculose/) aplicável. Opções de transcrição vêm do feedback de interface. Uma regra decisória exige conteúdo aprovado e exemplos para entradas avaliáveis e dados ausentes. |
+| Desenvolver consulta documental | O RAG é um serviço previsto para US-044 a US-046. A migração de pgvector prepara o banco. O Compose atual executa a aplicação assistencial sem agente ou endpoint de consulta. Para implementar esse serviço, siga o [ADR do RAG](adr/0002-servico-rag.md), que define os gatilhos autorizados, o escopo versionado da busca e a resposta diante de evidência insuficiente. |
 
-Para Strategy e Adapter, ver a discussão sobre comportamento intercambiável e tradução de interfaces. Para persistência e composição, ver as descrições de Fowler. [Cockburn, Component + Strategy](https://alistaircockburn.com/Component%20plus%20strategy.pdf) · [Fowler, Repository](https://martinfowler.com/eaaCatalog/repository.html) · [Fowler, Dependency Injection](https://martinfowler.com/articles/injection.html)
+## Atualização parcial e reenvio
 
-### Como representar o estado do roteiro
+O PATCH combina os campos recebidos de `documentos` e `prescricao` com o estado salvo. Quando `prescricao.medicamentos` é enviada, ela contém a lista completa na ordem desejada. Enviar apenas um item para editar uma lista maior substituiria os demais. A revisão é derivada a cada leitura.
 
-A máquina de estados resolve um problema distinto de Strategy. A estratégia define **qual roteiro conduz o atendimento**. Dentro desse roteiro, a máquina define **qual ação é permitida agora e qual etapa resulta dela**. Para a primeira fatia, a proposta é representar estados e transições explicitamente em Python, com funções para as condições de avanço. O padrão GoF *State*, com objetos especializados por estado, acrescentaria complexidade sem uma necessidade identificada no fluxo inicial.
+Se uma resposta se perder, o cliente reutiliza a mesma `Idempotency-Key` enquanto método, caminho e corpo da gravação pendente forem os mesmos. No POST, a chave permite reencontrar o atendimento criado. No PATCH, o repositório reconhece a chave já registrada para aquele atendimento e devolve o estado atual sem reaplicar a alteração. Uma edição diferente recebe uma nova chave.
 
-### Exemplo de ponta a ponta
+Confira os dois lados da operação: o [teste do cliente](../frontend/src/types.test.ts) exercita a reutilização da chave, e a [integração PostgreSQL](../backend/check_postgres.py) repete POST e PATCH, confere o registro e a contagem de eventos e verifica atualizações concorrentes em campos distintos. Execute essa integração na stack descartável indicada no [procedimento de CI](ci.md).
 
-Ao salvar uma prescrição, o adaptador FastAPI interpreta o JSON e chama o caso de uso. Este carrega o atendimento pelo repositório, consulta o roteiro, valida a ação, registra a prescrição e persiste o resultado. O React recebe as pendências e as ações disponíveis. Uma pergunta documental explícita inicia outro caso de uso, que verifica a etapa e aciona a porta de RAG com a versão do acervo vinculada ao atendimento. Isso permite revisar a prescrição mesmo com o RAG indisponível.
+## Decisões e referências
 
-A separação do RAG em um serviço com API própria é uma decisão do projeto para compartilhar a recuperação entre doenças. A literatura fundamenta o isolamento entre núcleo e tecnologia. [Fundamentação, fontes e implicações para o projeto](fundamentacao-arquitetura-hexagonal.md)
-
-Na migração do protótipo, a função [review](../server.py#L114) é candidata à extração para o núcleo. O armazenamento de [Store](../server.py#L150) e o tratamento HTTP de [Handler](../server.py#L206) dão pontos concretos para separar persistência, coordenação e transporte.
-
-## Primeiro incremento aprovado
-
-A aplicação deve permitir executar `make setup`, abrir um atendimento (US-002), registrar os dados mínimos disponíveis (US-005), conferir a documentação (US-003), revisar a prescrição (US-012) e retomar o registro salvo em PostgreSQL. O React segue o Figma Make e as opções que o backend autoriza para o roteiro. Essa fatia opera sem credenciais de IA.
-
-A verificação deve incluir a retomada após reiniciar os serviços, a continuidade do fluxo com dados opcionais ausentes, pendências documentais visíveis e a revisão profissional da prescrição. Usar os testes do protótipo como referência de comportamento e conferir teclado, celular e erros da API na nova interface. As pendências para aceite integral continuam descritas no [cronograma](../planejamento/cronograma-semanal.md) e no [README do protótipo](../README.md).
-
-A entrega de consulta documental integra US-044 à publicação e à precedência de fontes (US-045/046). Permanecem abertas a escolha dos provedores de embeddings e geração e a conduta clínica após corrigir o tipo de cuidado com prescrição já registrada.
-
-## Decisões relacionadas
-
-- [Limites do domínio e roteiros](adr/0001-arquitetura-hexagonal.md)
-- [Serviço de RAG, pgvector e contratos de API](adr/0002-servico-rag.md)
-- [Monorepo, Docker Compose e Makefile](adr/0003-monorepo-e-ambiente-local.md)
+- [Arquitetura hexagonal e padrões de projeto](fundamentacao-arquitetura-hexagonal.md)
+- [Roteiros versionados no PostgreSQL e monólito modular hexagonal](adr/0004-roteiros-versionados-e-monolito-modular.md)
+- [Monorepo e ambiente local originalmente proposto](adr/0003-monorepo-e-ambiente-local.md)
+- [Glossário do domínio](../CONTEXT.md) e [ordem das entregas](planejamento/cronograma-semanal.md)
