@@ -2,6 +2,10 @@
 
 Fluxo demonstrável de atendimento farmacêutico com **dados exclusivamente fictícios**. Não usar em atendimento real: não há contas individuais, autorização por perfil, armazenamento institucional, homologação clínica ou decisão de dispensação.
 
+## Integração contínua
+
+O [workflow CI](.github/workflows/ci.yml) valida pull requests e a `main` com os jobs **Backend e Frontend em paralelo**, seguidos por **Build and integration**. Tests, Lint e Quality aparecem como passos de cada componente; caches de dependências e de camadas Docker reaproveitam downloads e etapas do build. Inclui Pytest, Vitest, Ruff, ESLint, cobertura, TypeScript, auditoria npm e build das duas imagens com integração em PostgreSQL descartável. Consulte [os comandos locais, limites da cobertura e configuração dos checks obrigatórios](docs/ci.md). Os comandos de testes e `make setup` nas seções históricas abaixo descrevem a entrega anterior; a configuração atual de CI está em `docs/ci.md`.
+
 ## Executar a demonstração persistente
 
 Com Docker Compose e Make instalados, execute na raiz:
