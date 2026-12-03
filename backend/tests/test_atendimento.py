@@ -1,8 +1,6 @@
 from copy import deepcopy
 from datetime import date, timedelta
-
 import pytest
-
 from backend.application import Atendimento
 from backend.domain import InputError, normalize, review
 

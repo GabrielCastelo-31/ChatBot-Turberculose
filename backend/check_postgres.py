@@ -6,7 +6,6 @@ from threading import Barrier
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
-
 from sqlalchemy import create_engine, text
 
 

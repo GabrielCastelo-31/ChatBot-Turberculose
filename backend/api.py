@@ -2,13 +2,11 @@ import os
 from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import UUID
-
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, select
-
 from .application import Atendimento
 from .domain import InputError
 from .repository import PostgresRepository
