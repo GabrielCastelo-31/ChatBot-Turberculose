@@ -18,6 +18,9 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://ci:ci-disposable-only@db/atendimento_ci
+      TB_HTTP_LOCAL: "1"
+      TB_JWT_SECRET: "ci-disposable-jwt-secret-only-not-for-production-2026"
+      TB_POLITICA_PRIVACIDADE: '{"versao":"ci","aviso":"Ambiente descartável de testes. Use apenas registros de teste.","canal":"Equipe de testes"}'
     command: ["sh", "-ec", "alembic upgrade head && exec uvicorn backend.api:app --host 0.0.0.0 --port 8000 --no-access-log"]
     depends_on:
       db:

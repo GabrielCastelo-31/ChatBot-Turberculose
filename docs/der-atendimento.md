@@ -1,16 +1,49 @@
-# DER lógico da primeira entrega
+# DER lógico do atendimento
 
-Consulta no MER do autor corresponde a Atendimento na API. Paciente, farmacêutico e perfil permanecem conceituais nesta fatia. O contexto profissional ainda usa identificadores fixos e não está vinculado à autenticação individual.
+Consulta no MER do autor corresponde a Atendimento na API. A segunda entrega incorpora contas profissionais, unidades, sessões revogáveis, catálogo CMED compartilhado, diagnóstico estruturado, concomitantes e histórico de correções auditado.
 
 ```mermaid
 erDiagram
+    UNIDADE ||--o{ CONTA_PROFISSIONAL : vincula
+    UNIDADE ||--o{ ATENDIMENTO : escopa
+    CONTA_PROFISSIONAL ||--o{ SESSAO_PROFISSIONAL : abre
+    CONTA_PROFISSIONAL ||--o{ EVENTO_CONTA : audita
     DOENCA ||--|{ ROTEIRO_VERSAO : possui
     ROTEIRO_VERSAO ||--|{ ROTEIRO_ETAPA : define
     ROTEIRO_VERSAO ||--o{ ATENDIMENTO : orienta
     ATENDIMENTO ||--|{ CHECKLIST : possui
     ATENDIMENTO ||--o| PRESCRICAO : registra
     PRESCRICAO ||--o{ MEDICAMENTO : contem
+    ATENDIMENTO ||--o{ CONCOMITANTE : usa
     ATENDIMENTO ||--|{ EVENTO : gera
+    CATALOGO_TERMO ||--o{ CATALOGO_APRESENTACAO : sugere
+    UNIDADE {
+        string codigo PK
+        string nome
+    }
+    CONTA_PROFISSIONAL {
+        uuid id PK
+        string login UK
+        string unidade_id FK
+        string papel
+        string estado
+        string politica_lida
+    }
+    SESSAO_PROFISSIONAL {
+        uuid id PK
+        uuid conta_id FK
+        string refresh_jti
+        timestamp expira_em
+    }
+    EVENTO_CONTA {
+        bigint id PK
+        uuid conta_id FK
+        uuid autor_id FK
+        string unidade_id FK
+        string acao
+        jsonb alteracao
+        timestamp em
+    }
     DOENCA {
         bigint id PK
         string codigo UK
@@ -43,12 +76,17 @@ erDiagram
         bigint id PK
         uuid codigo_publico UK
         bigint roteiro_versao_id FK
+        string unidade_id FK
+        uuid criado_por FK
+        int revisao_registro
         string tipo
         string situacao
         string esquema
         string etapa
         int idade
         float peso
+        jsonb diagnostico
+        string estado_concomitantes
         timestamp criado_em
     }
     CHECKLIST {
@@ -75,11 +113,40 @@ erDiagram
         string horario_prescrito
         string horario_planejado
     }
+    CONCOMITANTE {
+        bigint atendimento_id PK,FK
+        int posicao PK
+        jsonb registro
+    }
+    CATALOGO_TERMO {
+        bigint id PK
+        string termo
+        string termo_busca
+        string tipo_termo
+        string principio_ativo
+        string principio_busca
+        string origem
+        bool comercializado
+        bool hospitalar
+    }
+    CATALOGO_APRESENTACAO {
+        bigint id PK
+        string principio_busca
+        string produto_busca
+        string concentracao
+        string unidade
+        string forma
+        string via
+        bool ativa
+    }
     EVENTO {
         bigint id PK
         bigint atendimento_id FK
         string evento
         uuid requisicao
+        uuid conta_id FK
+        string unidade_id FK
+        jsonb alteracao
         timestamp em
         string ator
         string unidade
@@ -95,13 +162,19 @@ erDiagram
 | Checklist | Itens definidos pelo roteiro na abertura (em `tb-v1`: `foto`, `sus`, `prescricao`). A chave composta `(atendimento_id, tipo)` impede repetição. O estado inicial `nao_informado` pode mudar para `presente`, `ausente` ou `incompleto`. |
 | Prescrição | A chave compartilhada `atendimento_id` limita a uma por atendimento. Prescritor opcional, emissão e vias (0–3) anuláveis, validade `pendente`/`regular`/`irregular`. Uma linha representa a transcrição mesmo se o documento estiver ausente. |
 | Medicamento (itens da prescrição) | Até 20 posições ordenadas (`posicao` 1–20) garantindo a ordem exata da transcrição. Campos textuais de até 120 caracteres higienizados por trigger `BEFORE INSERT OR UPDATE` (`trg_medicamento_btrim`, aplicando `btrim`). Horários vazios ou `HH:MM` validados por `CHECK` no PostgreSQL (`ck_medicamento_horario_prescrito` e `ck_medicamento_horario_planejado`). |
-| Evento | Uma linha na criação e a cada PATCH aceito. ID sequencial, instante com fuso, tipo de evento e contexto profissional com identificadores fixos, ainda sem vínculo autenticado. Transação compartilhada com a mudança. A chave opcional `requisicao` (`uuid`) é única por atendimento e garante idempotência de reenvios após falha de comunicação. |
+| Evento | Uma linha na criação e a cada PATCH aceito. ID sequencial, instante com fuso, tipo de evento e vínculos com conta e unidade para novas ações, inclusive correções e consultas. Eventos anteriores preservam o contexto legado. Transação compartilhada com a mudança. A chave opcional `requisicao` (`uuid`) é única por atendimento e conta e garante idempotência de reenvios após falha de comunicação. |
 
-## Origem dos medicamentos: prescrição da doença vs. uso contínuo
+## Origem dos medicamentos
 
 1. **Fase de prescrição da doença (US-012):** cada doença possui uma lista curada fixa de medicamentos e concentrações (armazenada em `roteiro_versao.definicao`), usada para sugerir e validar a transcrição na tabela de itens da prescrição (`medicamento`).
-2. **Fase de medicamentos de uso contínuo / concomitantes (US-008):** os medicamentos de uso regular do paciente serão cadastrados no PostgreSQL a partir da base CMED/Anvisa ([TA_PRECO_MEDICAMENTO.csv](../materiais_extras/TA_PRECO_MEDICAMENTO.csv)), compondo a tabela/catálogo de medicamentos do banco (conforme [Orientações para Script Autocomplete Medicamentos-Completo.md](../materiais_extras/Orientações%20para%20Script%20Autocomplete%20Medicamentos-Completo.md)) para autocomplete, normalização por princípio ativo (DCB) e verificação de interações medicamentosas (US-020). Ao implementar a US-008, a tabela de catálogo CMED coexistirá separadamente dos itens transcritos da prescrição.
+2. **Uso contínuo e concomitantes (US-008).** O [CSV CMED/Anvisa](../materiais_extras/TA_PRECO_MEDICAMENTO.csv) alimenta o catálogo compartilhado para autocomplete e identificação por princípio ativo. O vínculo opcional com uma apresentação convive com o texto original, inclusive para itens fora do catálogo. As interações automatizadas dependem da matriz aprovada na US-021.
 
 ## Percurso de verificação anterior à migração
 
 Ao abrir TB ativa, o peso desconhecido fica NULL e os três itens começam não informados. Marcar foto ausente altera somente aquela linha. Transcrever dois itens cria uma prescrição e as posições 1 e 2. Um item com 08:00/09:00 e outro com 12:00/12:00 produz uma divergência. Ao retomar, o `codigo_publico` (UUID) localiza a etapa, os três documentos e a prescrição. A leitura ordena os itens por posição e recalcula a revisão. Corrigir 09:00 para 08:00 remove a divergência na próxima leitura.
+
+## Entidades da segunda entrega
+
+- `unidade`, `conta_profissional`, `sessao_profissional` e `evento_conta` registram o vínculo institucional, as credenciais protegidas (`Argon2id`), a sessão revogável (UUID `id` + `refresh_jti` ativo para rotação e detecção de reuso de refresh token) e as decisões administrativas. Atendimentos novos referenciam a unidade e a conta de abertura. A unidade de registros legados começa ausente até a atribuição auditada.
+- `atendimento.diagnostico` guarda o diagnóstico informado e `revisao_registro` identifica o estado esperado para corrigir. `evento.alteracao` guarda as diferenças confirmadas. O histórico acompanha o escopo de acesso do atendimento.
+- `catalogo_termo` e `catalogo_apresentacao` formam o catálogo compartilhado 100% em PostgreSQL (sem leitura de CSV em runtime): a migração `0009` já popula os termos curados do SADF (`origem='curado'`, cobrindo siglas clínicas, nomes genéricos e comerciais), e o ETL CMED complementa `catalogo_termo` (`origem='cmed'`, sem sobrescrever a curadoria) e `catalogo_apresentacao` (concentrações e unidades posológicas deduplicadas). Cada `concomitante` pertence a um atendimento e guarda em `registro` o snapshot resolvido e o texto original, sem acoplar FK à tabela de catálogo.

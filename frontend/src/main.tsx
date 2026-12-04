@@ -1,518 +1,1030 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  ClipboardCheck,
+  ClipboardList,
+  History,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Stethoscope,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AccessGate } from "./access";
+import { ConcomitantForm, ConcomitantReview, DiagnosisForm, diagnosisSummary } from "./clinical-fields";
 import { Field, PrescriptionForm } from "./fields";
 import {
+  buildLocalDiff,
+  DiffRow,
+  formatDiffEntries,
+  NavigationDestination,
+  planStepNavigation,
+  summarizeStepAnswer,
+} from "./navigation";
+import { stageIconFor, StageSidebar } from "./sidebar";
+import { dismissErrorToast, notifyError } from "./toast";
+import {
   api,
+  ApiError,
+  CorrectionEvent,
   Kind,
-  Step,
-  Visit,
-  Summary,
-  labels,
-  documentLabels,
-  medicationLabels,
+  labels as baseLabels,
   Med,
+  medicationLabels,
+  RoteiroOpening,
+  Step,
+  Summary,
+  Visit,
 } from "./types";
 import "./style.css";
 
-const steps: Step[] = ["dados", "documentos", "prescricao", "revisao"];
-const prompts: Record<string, string> = {
-  abertura: "Qual é o tipo de cuidado e a situação informada do tratamento?",
-  dados: "Informe idade e peso, se estiverem disponíveis.",
-  documentos:
-    "Qual é o estado de cada documento apresentado? A ausência permite continuar o registro.",
-  prescricao:
-    "Transcreva a prescrição e registre os horários prescrito e planejado.",
-  revisao: "Confira o registro, as pendências e as limitações da revisão.",
-};
+const OPENING_PROMPT = "Qual é o tipo de cuidado e a situação informada do tratamento?";
 const situations = ["inicio", "curso", "concluido"];
-const docs = Object.entries(documentLabels) as [
-  keyof typeof documentLabels,
-  string,
-][];
 
-function Review({ v }: { v: Visit }) {
-  const p = v.prescricao;
+type PendingNavigation =
+  | { type: "list" }
+  | { type: "step"; target: Step; destination: NavigationDestination };
+
+function DiffTable({ rows }: { rows: DiffRow[] }) {
+  if (!rows.length) {
+    return <p className="text-sm text-muted-foreground">Nenhuma alteração nos campos desta etapa.</p>;
+  }
   return (
-    <>
-      <p>
-        {labels[v.tipo]} · {labels[v.situacao]} ·{" "}
-        {v.esquema || "Esquema não informado"}
-      </p>
-      <p>
-        Idade: {v.idade ?? "Não informada"} · Peso (kg):{" "}
-        {v.peso ?? "Não informado"}
-      </p>
-      <h3>Documentos</h3>
-      {docs.map(([k, l]) => (
-        <p key={k}>
-          {l}: {labels[v.documentos[k]]}
-        </p>
-      ))}
-      <h3>Prescrição</h3>
-      <p>
-        Prescritor: {p.prescritor || "Não informado"} · Emissão:{" "}
-        {p.emissao || "Não informada"} · Vias: {p.vias ?? "Não informadas"} ·
-        Validade: {labels[p.validade_profissional]}
-      </p>
-      {p.medicamentos.map((m, i) => (
-        <details key={i} open>
-          <summary>
-            Medicamento {i + 1} · {m.nome || "Nome não informado"}
-          </summary>
-          <dl>
-            {(Object.keys(medicationLabels) as (keyof Med)[]).map((k) => (
-              <React.Fragment key={k}>
-                <dt>{medicationLabels[k]}</dt>
-                <dd>{m[k] || "Não informado"}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
-        </details>
-      ))}
-      {(["pendencias", "limitacoes"] as const).map((k) => (
-        <section key={k} className="review-section">
-          <h3>{k === "pendencias" ? "Pendências" : "Limitações"}</h3>
-          {v.revisao[k].length ? (
-            <ul>
-              {v.revisao[k].map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-          ) : (
-            <p>Nenhuma pendência documental registrada.</p>
-          )}
-        </section>
-      ))}
-    </>
+    <div className="rounded-lg border bg-card">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Campo</TableHead>
+            <TableHead>Antes</TableHead>
+            <TableHead>Depois</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={`${row.campo}-${row.antes}-${row.depois}`}>
+              <TableCell className="align-top font-medium whitespace-normal break-words">{row.campo}</TableCell>
+              <TableCell className="align-top whitespace-normal break-words bg-destructive/5 text-destructive">
+                {row.antes}
+              </TableCell>
+              <TableCell className="align-top whitespace-normal break-words bg-success-bg text-success-fg">
+                {row.depois}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
-function App() {
-  const [screen, setScreen] = useState<"access" | "list" | "opening" | "visit">(
-    "access",
+function Review({ v, labelMap }: { v: Visit; labelMap: Record<string, string> }) {
+  const p = v.prescricao;
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold">{labelMap[v.tipo] ?? v.tipo}</span>
+          <Badge variant="secondary">{labelMap[v.situacao] ?? v.situacao}</Badge>
+          {v.esquema && <Badge variant="outline">{v.esquema}</Badge>}
+        </div>
+        <p className="m-0 text-muted-foreground tabular-nums">
+          Idade: {v.idade ?? "Não informada"} · Peso (kg): {v.peso ?? "Não informado"}
+        </p>
+      </div>
+
+      <Separator />
+
+      <div className="space-y-1">
+        <h3 className="m-0 text-sm font-semibold">Documentos</h3>
+        {v.checklist.map((item) => (
+          <p key={item.codigo} className="m-0 text-foreground">
+            <span className="text-muted-foreground">{item.rotulo}:</span>{" "}
+            {labelMap[v.documentos[item.codigo]] ?? v.documentos[item.codigo]}
+          </p>
+        ))}
+      </div>
+
+      <Separator />
+
+      <div className="space-y-2">
+        <h3 className="m-0 text-sm font-semibold">Prescrição</h3>
+        <p className="m-0 text-muted-foreground tabular-nums">
+          Prescritor: {p.prescritor || "Não informado"} · Emissão: {p.emissao || "Não informada"} · Vias:{" "}
+          {p.vias ?? "Não informadas"} · Validade: {labelMap[p.validade_profissional] ?? p.validade_profissional}
+        </p>
+        {p.medicamentos.map((m, i) => (
+          <details key={i} open className="rounded-lg border bg-muted/30 p-3">
+            <summary className="cursor-pointer font-semibold">
+              Medicamento {i + 1} — {m.nome || "Nome não informado"}
+            </summary>
+            <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[12rem_1fr]">
+              {(Object.keys(medicationLabels) as (keyof Med)[]).map((k) => (
+                <React.Fragment key={k}>
+                  <dt className="font-medium text-muted-foreground">{medicationLabels[k]}</dt>
+                  <dd className="m-0 tabular-nums">{m[k] || "Não informado"}</dd>
+                </React.Fragment>
+              ))}
+            </dl>
+          </details>
+        ))}
+      </div>
+
+      {v.etapas.some((step) => step.campos.includes("diagnostico")) && (
+        <>
+          <Separator />
+          <div className="space-y-1.5">
+            <h3 className="m-0 text-sm font-semibold">Diagnóstico e fase</h3>
+            <p className="m-0">{diagnosisSummary(v.tipo, v.diagnostico, v.opcoes.diagnostico_meta, labelMap)}</p>
+            {v.opcoes.perfil_revisao && (
+              <Badge variant="secondary">
+                {labelMap[v.opcoes.perfil_revisao] ?? v.opcoes.perfil_revisao}
+              </Badge>
+            )}
+          </div>
+        </>
+      )}
+
+      {v.etapas.some((step) => step.campos.includes("concomitantes")) && (
+        <>
+          <Separator />
+          <div className="space-y-1.5">
+            <h3 className="m-0 text-sm font-semibold">Concomitantes</h3>
+            <ConcomitantReview value={v.concomitantes} labelMap={labelMap} />
+          </div>
+        </>
+      )}
+
+      {(["pendencias", "limitacoes"] as const).map((k) => (
+        <React.Fragment key={k}>
+          <Separator />
+          <section className="space-y-1.5">
+            <h3 className="m-0 text-sm font-semibold tabular-nums">
+              {k === "pendencias"
+                ? `Pendências (${v.revisao.pendencias.length})`
+                : `Limitações (${v.revisao.limitacoes.length})`}
+            </h3>
+            {v.revisao[k].length ? (
+              <ul className="m-0 list-disc space-y-1 pl-5">
+                {v.revisao[k].map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="m-0 whitespace-pre-line text-muted-foreground">
+                {k === "pendencias" ? "Nenhuma pendência registrada." : "Nenhuma limitação adicional registrada."}
+              </p>
+            )}
+          </section>
+        </React.Fragment>
+      ))}
+    </div>
   );
+}
+
+async function loadList() {
+  return Promise.all([api<Summary[]>("atendimentos"), api<RoteiroOpening>("roteiro")]);
+}
+
+function visitChanges(visit: Visit, saved: Visit, fields: string[]) {
+  const payload: Record<string, unknown> = {};
+  for (const field of fields as (keyof Visit)[]) {
+    if (field === "documentos" || field === "prescricao") {
+      const current = visit[field];
+      const previous = saved[field];
+      const changes = Object.fromEntries(
+        Object.entries(current).filter(
+          ([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key as keyof typeof previous]),
+        ),
+      );
+      if (Object.keys(changes).length) payload[field] = changes;
+    } else if (JSON.stringify(visit[field]) !== JSON.stringify(saved[field])) {
+      if (field === "concomitantes") {
+        payload[field] = {
+          ...visit.concomitantes,
+          itens: visit.concomitantes.itens.map((item) => ({
+            categoria: item.categoria,
+            entrada_original: item.entrada_original,
+            concentracao: item.concentracao,
+            quantidade_por_tomada: item.quantidade_por_tomada ?? "",
+            unidade_tomada: item.unidade_tomada ?? "",
+            horarios: item.horarios,
+            frequencia: item.frequencia,
+            texto_frequencia: item.texto_frequencia,
+            confirmada: item.confirmada,
+          })),
+        };
+      } else {
+        payload[field] = visit[field];
+      }
+    }
+  }
+  return payload;
+}
+
+function App({ expired }: { expired: () => void }) {
+  const [screen, setScreen] = useState<"list" | "opening" | "visit">("list");
   const [records, setRecords] = useState<Summary[]>([]);
-  const [catalog, setCatalog] = useState<Record<string, string[]>>({});
-  const [kind, setKind] = useState(""),
-    [situation, setSituation] = useState(""),
-    [regimen, setRegimen] = useState("");
-  const [visit, setVisit] = useState<Visit | null>(null),
-    [saved, setSaved] = useState<Visit | null>(null);
-  const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+  const [roteiro, setRoteiro] = useState<RoteiroOpening | null>(null);
+  const [kind, setKind] = useState("");
+  const [situation, setSituation] = useState("");
+  const [regimen, setRegimen] = useState("");
+  const [visit, setVisit] = useState<Visit | null>(null);
+  const [saved, setSaved] = useState<Visit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
   const retry = useRef<() => Promise<void>>(async () => {});
-  const privacy = useRef<HTMLDialogElement>(null);
+  const [correction, setCorrection] = useState<Step>();
+  const [confirming, setConfirming] = useState(false);
+  const [history, setHistory] = useState<CorrectionEvent[] | null>(null);
+  const [stale, setStale] = useState(false);
+  const [pendingNav, setPendingNav] = useState<PendingNavigation | null>(null);
+
+  const expiredRef = useRef(expired);
+  useEffect(() => {
+    expiredRef.current = expired;
+  }, [expired]);
+
+  useEffect(() => {
+    let active = true;
+    setBusy(true);
+    loadList()
+      .then(([items, options]) => {
+        if (!active) return;
+        setRecords(items);
+        setRoteiro(options);
+      })
+      .catch((failure: Error) => {
+        if (!active) return;
+        if (failure instanceof ApiError && failure.status === 401) expiredRef.current();
+        else notifyError(failure.message);
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const heading = useRef<HTMLHeadingElement>(null);
-  const active = screen === "opening" ? "abertura" : visit?.etapa;
+  const activeStep = screen === "opening" ? "abertura" : (correction ?? visit?.etapa ?? "");
+
   useEffect(() => {
     heading.current?.focus();
-  }, [screen, active]);
+  }, [screen, activeStep]);
+
   async function run(task: () => Promise<void>) {
-    setError("");
+    dismissErrorToast();
     setBusy(true);
     retry.current = task;
     try {
       await task();
     } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        expired();
+        return;
+      }
+      const isStale = e instanceof ApiError && e.status === 409;
+      setStale(isStale);
       setMessage("");
-      setError(
-        e instanceof Error ? e.message : "Falha ao acessar o atendimento.",
-      );
+      const errorMessage = e instanceof Error ? e.message : "Falha ao acessar o atendimento.";
+      notifyError(errorMessage, {
+        label: isStale ? "Recarregar atendimento" : "Tentar novamente",
+        onClick: () =>
+          void run(
+            isStale && visit
+              ? async () => show(await api<Visit>("atendimentos/" + visit.id), "Atendimento recarregado")
+              : retry.current,
+          ),
+      });
     } finally {
       setBusy(false);
     }
   }
+
   async function list() {
-    const [items, options] = await Promise.all([
-      api<Summary[]>("atendimentos"),
-      api<{ esquemas: Record<string, string[]> }>("roteiro"),
-    ]);
-    setCatalog(options.esquemas);
+    const [items, options] = await loadList();
+    setCorrection(undefined);
+    setConfirming(false);
+    setHistory(null);
+    setPendingNav(null);
+    setStale(false);
+    setRoteiro(options);
     setRecords(items);
     setVisit(null);
     setSaved(null);
     setScreen("list");
     setMessage("");
   }
+
   function show(v: Visit, msg: string) {
+    setCorrection(undefined);
+    setConfirming(false);
+    setHistory(null);
+    setPendingNav(null);
+    setStale(false);
     setVisit(v);
     setSaved(v);
     setScreen("visit");
     setMessage(msg);
   }
+
   function edit(value: Partial<Visit>) {
-    setError("");
+    dismissErrorToast();
+    setPendingNav(null);
     if (visit) setVisit({ ...visit, ...value });
     setMessage("Alterações não salvas");
   }
-  async function save(target: Step) {
+
+  async function save(target: Step, includeChanges = true) {
     if (!visit || !saved) return;
-    const payload: Record<string, unknown> = { etapa: target };
-    for (const field of saved.campos as (keyof Visit)[]) {
-      if (field === "documentos" || field === "prescricao") {
-        const current = visit[field],
-          previous = saved[field];
-        const changes = Object.fromEntries(
-          Object.entries(current).filter(
-            ([k, v]) =>
-              JSON.stringify(v) !==
-              JSON.stringify(previous[k as keyof typeof previous]),
-          ),
-        );
-        if (Object.keys(changes).length) payload[field] = changes;
-      } else if (visit[field] !== saved[field]) payload[field] = visit[field];
+    const payload = {
+      etapa: target,
+      revisao_registro: saved.revisao_registro,
+      ...(includeChanges ? visitChanges(visit, saved, saved.campos) : {}),
+    };
+    show(await api<Visit>("atendimentos/" + visit.id, "PATCH", payload), "Atendimento salvo");
+  }
+
+  async function saveCorrection() {
+    if (!visit || !saved || !correction) return;
+    const answers = visitChanges(visit, saved, activeFields);
+    if (!Object.keys(answers).length) {
+      show(saved, "Nenhuma alteração para corrigir.");
+      return;
     }
     show(
-      await api<Visit>("atendimentos/" + visit.id, "PATCH", payload),
-      "Atendimento salvo",
+      await api<Visit>("atendimentos/" + visit.id + "/correcoes", "POST", {
+        etapa: correction,
+        revisao_registro: saved.revisao_registro,
+        respostas: answers,
+      }),
+      "Correção confirmada. Revisão atualizada.",
     );
   }
+
+  async function openHistory() {
+    if (!visit) return;
+    await run(async () => {
+      setHistory(await api<CorrectionEvent[]>("atendimentos/" + visit.id + "/correcoes"));
+    });
+  }
+
+  const activeEtapas = visit?.etapas ?? roteiro?.etapas ?? [];
+  const steps = activeEtapas.map((e) => e.codigo);
+  const catalog = roteiro?.esquemas ?? {};
+  const activeFields = correction
+    ? (activeEtapas.find((e) => e.codigo === correction)?.campos ?? [])
+    : (visit?.campos ?? []);
+  const checklistLabels = Object.fromEntries(
+    (visit?.checklist ?? roteiro?.checklist ?? []).map((i) => [i.codigo, i.rotulo]),
+  );
+  const labelMap: Record<string, string> = {
+    ...baseLabels,
+    ...checklistLabels,
+    ...(roteiro?.rotulos ?? {}),
+    ...(visit?.rotulos ?? {}),
+  };
+
+  const promptFor = (code: string) =>
+    code === "abertura"
+      ? OPENING_PROMPT
+      : (activeEtapas.find((e) => e.codigo === code)?.descricao ?? "");
+
   const step = visit?.etapa;
+  const stepIndex = step ? steps.indexOf(step) : -1;
+  const isLastStep = step !== undefined && stepIndex === steps.length - 1;
+  const hasField = (name: string) => activeFields.includes(name);
   const isFlow = screen === "opening" || screen === "visit";
+  const hasUnsavedChanges = Boolean(visit && saved && JSON.stringify(visit) !== JSON.stringify(saved));
+  const localDiff = visit && saved && correction ? buildLocalDiff(visit, saved, activeFields, labelMap) : [];
+  const ActiveStageIcon = stageIconFor(activeStep);
+
+  function handleSelectStep(target: Step) {
+    if (!visit || !saved) return;
+    const intent = planStepNavigation({
+      steps,
+      currentStep: saved.etapa,
+      activeStep,
+      targetStep: target,
+      hasUnsavedChanges,
+    });
+    if (intent.kind === "noop") return;
+    if (intent.kind === "prompt-unsaved") {
+      setPendingNav({ type: "step", target: intent.target, destination: intent.destination });
+      return;
+    }
+    if (intent.kind === "focus-current") {
+      setCorrection(undefined);
+      setConfirming(false);
+      setPendingNav(null);
+      dismissErrorToast();
+      setMessage("");
+      return;
+    }
+    if (intent.kind === "correct") {
+      setCorrection(intent.target);
+      setConfirming(false);
+      setPendingNav(null);
+      dismissErrorToast();
+      setMessage("");
+      return;
+    }
+    void run(() => save(intent.target, false));
+  }
+
+  function handleBackToList() {
+    if (hasUnsavedChanges) {
+      setPendingNav({ type: "list" });
+      return;
+    }
+    void run(list);
+  }
+
+  function discardAndProceed() {
+    if (!pendingNav) return;
+    const nav = pendingNav;
+    setPendingNav(null);
+    setConfirming(false);
+    dismissErrorToast();
+    if (saved) setVisit(saved);
+    if (nav.type === "list") {
+      void run(list);
+      return;
+    }
+    if (nav.destination === "current") {
+      setCorrection(undefined);
+      setMessage("Alterações descartadas.");
+    } else if (nav.destination === "correct") {
+      setCorrection(nav.target);
+      setMessage("Alterações descartadas.");
+    } else {
+      void run(() => save(nav.target, false));
+    }
+  }
+
+  function saveAndProceed() {
+    if (!pendingNav || !visit) return;
+    const nav = pendingNav;
+    setPendingNav(null);
+    if (correction) {
+      setConfirming(true);
+      return;
+    }
+    if (nav.type === "list") {
+      void run(async () => {
+        await save(visit.etapa, true);
+        await list();
+      });
+      return;
+    }
+    if (nav.destination === "advance") {
+      void run(() => save(nav.target, true));
+    } else if (nav.destination === "correct") {
+      void run(async () => {
+        await save(visit.etapa, true);
+        setCorrection(nav.target);
+      });
+    }
+  }
+
   return (
     <>
-      <a className="skip" href="#main">
-        Ir ao conteúdo
-      </a>
-      <header className="topbar">
-        <div className="identity">
-          <span className="mark" aria-hidden>
-            +
-          </span>
-          <div>
-            <strong>Assistente TB e ILTB</strong>
-            <small>Atendimento farmacêutico em conversa</small>
+      <header className="border-b bg-card px-4 py-3">
+        <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"
+              aria-hidden="true"
+            >
+              <Stethoscope className="size-5" />
+            </span>
+            <div>
+              <p className="m-0 text-sm font-semibold tracking-tight text-foreground">Assistente farmacêutico</p>
+              <p className="m-0 text-xs text-muted-foreground">Apoio ao cuidado em TB e ILTB</p>
+            </div>
           </div>
         </div>
       </header>
-      <main id="main" className="layout">
-        <div className="notice">
-          <strong>Registre apenas as informações necessárias ao cuidado.</strong>{" "}
-          A revisão clínica e a decisão de dispensação cabem ao farmacêutico.
-        </div>
-        <section className="workspace">
-          <div className="heading">
-            <div>
-              <p className="eyebrow">Registro assistencial</p>
-              <h1>Conversa do atendimento</h1>
-            </div>
-            <span role="status">{busy ? "Aguarde…" : message}</span>
-          </div>
-          {error && (
-            <div role="alert" className="alert">
-              {error}{" "}
-              <button disabled={busy} onClick={() => run(retry.current)}>
-                Tentar novamente
-              </button>
-            </div>
-          )}
-          <fieldset className="controls" disabled={busy}>
-            {screen === "access" && (
-              <section className="chooser">
-                <h2>Identificação profissional</h2>
-                <p>
-                  A identificação individual do profissional e da unidade ainda
-                  precisa ser configurada. Os eventos de auditoria usam
-                  identificadores fixos nesta versão.
-                </p>
-                <button
-                  className="primary"
-                  onClick={() => privacy.current?.showModal()}
-                >
-                  Acessar atendimentos
-                </button>
-                <dialog ref={privacy} aria-labelledby="privacy-title">
-                  <h2 id="privacy-title">Aviso de privacidade</h2>
-                  <p>
-                    Os atendimentos contêm informações de saúde. A auditoria
-                    registra o identificador técnico, o evento, o horário e os
-                    identificadores de ator e unidade. Nesta versão, esses
-                    identificadores ainda não comprovam autoria individual.
-                  </p>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      privacy.current?.close();
-                      run(list);
-                    }}
-                  >
-                    Li o aviso e quero continuar
-                  </button>
-                </dialog>
-              </section>
-            )}
-            {screen === "list" && (
-              <section className="chooser">
-                <h2 ref={heading} tabIndex={-1}>
-                  Atendimentos
-                </h2>
-                <button
-                  className="primary"
-                  onClick={() => {
-                    setKind("");
-                    setSituation("");
-                    setRegimen("");
-                    setScreen("opening");
-                    setError("");
-                  }}
-                >
-                  Novo atendimento
-                </button>
-                <button onClick={() => run(list)}>Atualizar lista</button>
-                <div className="records">
-                  {!records.length && <p>Nenhum atendimento salvo.</p>}
+
+      <main
+        id="main"
+        className={`mx-auto px-3 pt-4 pb-12 sm:px-4 ${isFlow ? "max-w-[1240px]" : "max-w-[980px]"}`}
+      >
+        <Alert className="mb-4 border-warning-border bg-warning-bg text-warning-fg">
+          <AlertTriangle />
+          <AlertDescription className="text-warning-fg">
+            <strong className="font-semibold">Registre apenas as informações necessárias ao cuidado.</strong> A revisão
+            clínica e a decisão de dispensação cabem ao farmacêutico.
+          </AlertDescription>
+        </Alert>
+
+        {screen === "list" && (
+          <Card aria-busy={busy || undefined}>
+            <CardHeader className="border-b">
+              <CardTitle>
+                <h1 className="m-0 text-xl font-semibold tracking-tight">Conversa do atendimento</h1>
+              </CardTitle>
+              <CardDescription>Abra um novo registro ou retome um atendimento da unidade.</CardDescription>
+              {(busy || message) && (
+                <CardAction>
+                  <Badge variant="secondary" role="status">
+                    {busy ? "Aguarde…" : message}
+                  </Badge>
+                </CardAction>
+              )}
+            </CardHeader>
+
+            <CardContent>
+              <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <h2 ref={heading} tabIndex={-1} className="m-0 flex items-center gap-2 text-base font-semibold">
+                    <ClipboardList className="size-4 text-primary" aria-hidden="true" />
+                    Atendimentos
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" onClick={() => void run(list)}>
+                      <RefreshCw data-icon="inline-start" />
+                      Atualizar lista
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setKind("");
+                        setSituation("");
+                        setRegimen("");
+                        setScreen("opening");
+                        dismissErrorToast();
+                      }}
+                    >
+                      <Plus data-icon="inline-start" />
+                      Novo atendimento
+                    </Button>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="divide-y">
+                  {!records.length && (
+                    <p className="py-6 text-center text-sm text-muted-foreground">Nenhum atendimento salvo.</p>
+                  )}
                   {records.map((r) => (
-                    <div className="record" key={r.id}>
-                      <div>
-                        <strong>
-                          {labels[r.tipo]} · {labels[r.situacao]}
-                        </strong>
-                        <small>{r.id}</small>
+                    <div
+                      className="flex flex-col items-start justify-between gap-3 py-4 sm:flex-row sm:items-center"
+                      key={r.id}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-foreground">{r.rotulo_percurso}</span>
+                          <Badge variant="secondary">{labelMap[r.situacao] ?? r.situacao}</Badge>
+                          <Badge variant="outline">{r.rotulo_etapa}</Badge>
+                        </div>
+                        <p className="m-0 text-xs text-muted-foreground tabular-nums">{r.id}</p>
                       </div>
-                      <button
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() =>
-                          run(async () =>
-                            show(
-                              await api<Visit>("atendimentos/" + r.id),
-                              "Atendimento retomado",
-                            ),
+                          void run(async () =>
+                            show(await api<Visit>("atendimentos/" + r.id), "Atendimento retomado"),
                           )
                         }
                       >
+                        <Play data-icon="inline-start" />
                         Retomar
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </div>
-              </section>
-            )}
-            {isFlow && (
-              <>
-                <div className="sessionbar">
-                  <button
-                    onClick={() =>
-                      run(async () => {
-                        if (visit !== saved && visit) await save(visit.etapa);
-                        await list();
-                      })
-                    }
+              </fieldset>
+            </CardContent>
+          </Card>
+        )}
+
+        {isFlow && (
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+            <StageSidebar
+              mode={screen === "opening" ? "opening" : "visit"}
+              visit={visit}
+              etapas={activeEtapas}
+              activeStep={activeStep}
+              correction={correction}
+              hasUnsavedChanges={hasUnsavedChanges}
+              labelMap={labelMap}
+              onSelectStep={handleSelectStep}
+              onBackToList={handleBackToList}
+              onOpenHistory={() => void openHistory()}
+            />
+
+            <Card className="min-w-0 gap-0 py-0" aria-busy={busy || undefined}>
+              <CardHeader className="border-b py-4">
+                <CardTitle>
+                  <h1 className="m-0 text-xl font-semibold tracking-tight">Conversa do atendimento</h1>
+                </CardTitle>
+                <CardDescription>
+                  Navegue pelas etapas no menu lateral para revisar ou corrigir respostas a qualquer momento.
+                </CardDescription>
+                {(busy || message) && (
+                  <CardAction>
+                    <Badge variant="secondary" role="status">
+                      {busy ? "Aguarde…" : message}
+                    </Badge>
+                  </CardAction>
+                )}
+              </CardHeader>
+
+              {pendingNav && (
+                <div className="px-4 pt-4 sm:px-6">
+                  <Alert
+                    className="border-warning-border bg-warning-bg text-warning-fg"
+                    role="region"
+                    aria-label="Alterações não salvas"
                   >
-                    ← Atendimentos
-                  </button>
-                  <span className="record-meta">{visit?.id}</span>
-                </div>
-                <nav aria-label="Etapas do atendimento">
-                  <ol className="progress">
-                    {["abertura", ...steps].map((s) => (
-                      <li
-                        key={s}
-                        aria-current={s === active ? "step" : undefined}
-                      >
-                        {labels[s]}
-                      </li>
-                    ))}
-                  </ol>
-                </nav>
-                <div className="conversation">
-                  {saved &&
-                    [
-                      "abertura",
-                      ...steps.slice(0, steps.indexOf(saved.etapa)),
-                    ].map((s) => (
-                      <section className="turn" key={s}>
-                        <div className="bubble assistant">
-                          <strong>Assistente · {labels[s]}</strong>
-                          <p>{prompts[s]}</p>
-                        </div>
-                        <div className="bubble user">
-                          <strong>Sua resposta</strong>
-                          <p>
-                            {s === "abertura"
-                              ? [
-                                  labels[saved.tipo],
-                                  labels[saved.situacao],
-                                  saved.esquema,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")
-                              : s === "dados"
-                                ? `Idade: ${saved.idade ?? "não informada"} · Peso (kg): ${saved.peso ?? "não informado"}`
-                                : s === "documentos"
-                                  ? docs
-                                      .map(
-                                        ([k, l]) =>
-                                          l +
-                                          ": " +
-                                          labels[saved.documentos[k]],
-                                      )
-                                      .join(" · ")
-                                  : `${saved.prescricao.medicamentos.length} medicamento(s) registrado(s)`}
-                          </p>
-                        </div>
-                      </section>
-                    ))}
-                  <div className="turn">
-                    <div className="bubble assistant">
-                      <strong>Assistente</strong>
-                      <p>{prompts[active!]}</p>
-                    </div>
-                    <form
-                      className="answer"
-                      onChange={() => setError("")}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        run(async () => {
-                          if (screen === "opening")
-                            show(
-                              await api<Visit>("atendimentos", "POST", {
-                                tipo: kind,
-                                situacao: situation,
-                                esquema: regimen,
-                              }),
-                              "Atendimento salvo",
-                            );
-                          else if (step)
-                            await save(
-                              steps[Math.min(steps.indexOf(step) + 1, 3)],
-                            );
-                        });
-                      }}
-                    >
-                      <h2 ref={heading} tabIndex={-1}>
-                        {labels[active!]}
-                      </h2>
-                      {(screen === "opening" || step === "dados") && (
-                        <div className="fields">
-                          <Field
-                            label="Tipo de cuidado"
-                            required
-                            options={
-                              visit?.opcoes.tipos ?? Object.keys(catalog)
-                            }
-                            value={visit?.tipo ?? kind}
-                            onChange={(v) =>
-                              visit
-                                ? edit({ tipo: v as Kind, esquema: "" })
-                                : (setKind(v), setRegimen(""))
-                            }
-                          />
-                          <Field
-                            label="Situação do tratamento"
-                            required
-                            options={situations}
-                            value={visit?.situacao ?? situation}
-                            onChange={(v) =>
-                              visit ? edit({ situacao: v }) : setSituation(v)
-                            }
-                          />
-                          <Field
-                            label="Fase ou esquema"
-                            options={catalog[visit?.tipo ?? kind] ?? []}
-                            value={visit?.esquema ?? regimen}
-                            onChange={(v) =>
-                              visit ? edit({ esquema: v }) : setRegimen(v)
-                            }
-                          />
-                          {visit && (
-                            <>
-                              <Field
-                                label="Idade em anos (opcional)"
-                                type="number"
-                                min={0}
-                                max={120}
-                                value={visit.idade}
-                                onChange={(idade) => edit({ idade })}
-                              />
-                              <Field
-                                label="Peso atual em kg (opcional)"
-                                type="number"
-                                min={0.5}
-                                max={500}
-                                step="any"
-                                value={visit.peso}
-                                onChange={(peso) => edit({ peso })}
-                              />
-                            </>
-                          )}
-                        </div>
-                      )}
-                      {visit && step === "documentos" && (
-                        <div className="fields">
-                          {docs.map(([k, l]) => (
-                            <Field
-                              key={k}
-                              label={l}
-                              value={visit.documentos[k]}
-                              options={[
-                                "presente",
-                                "ausente",
-                                "incompleto",
-                                "nao_informado",
-                              ]}
-                              onChange={(v) =>
-                                edit({
-                                  documentos: {
-                                    ...visit.documentos,
-                                    [k]: v || "nao_informado",
-                                  },
-                                })
-                              }
-                            />
-                          ))}
-                        </div>
-                      )}
-                      {visit && step === "prescricao" && (
-                        <PrescriptionForm
-                          visit={visit}
-                          change={(prescricao) => edit({ prescricao })}
-                        />
-                      )}
-                      {visit && step === "revisao" && <Review v={visit} />}
-                      <div className="actions">
-                        {step && visit && step !== "revisao" && (
-                          <button
-                            type="button"
-                            onClick={() => run(() => save(step))}
-                          >
-                            Salvar etapa
-                          </button>
-                        )}
-                        {step !== "revisao" && (
-                          <button className="primary">
-                            {step === "prescricao"
-                              ? "Salvar e revisar"
-                              : "Salvar e continuar"}
-                          </button>
-                        )}
+                    <AlertTriangle />
+                    <AlertTitle>Alterações não salvas em {labelMap[activeStep] ?? activeStep}</AlertTitle>
+                    <AlertDescription className="space-y-3 text-warning-fg">
+                      <p className="m-0">
+                        Escolha como prosseguir antes de mudar para{" "}
+                        {pendingNav.type === "list"
+                          ? "a lista de atendimentos"
+                          : (labelMap[pendingNav.target] ?? pendingNav.target)}
+                        :
+                      </p>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button type="button" variant="outline" size="sm" onClick={() => setPendingNav(null)}>
+                          <X data-icon="inline-start" />
+                          Continuar aqui
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" onClick={discardAndProceed}>
+                          <Trash2 data-icon="inline-start" />
+                          Descartar e ir
+                        </Button>
+                        <Button type="button" size="sm" onClick={saveAndProceed}>
+                          <Save data-icon="inline-start" />
+                          {correction ? "Revisar correção atual" : "Salvar e prosseguir"}
+                        </Button>
                       </div>
-                      {visit && (
-                        <div className="actions">
-                          {visit.acoes
-                            .filter(
-                              (s) =>
-                                steps.indexOf(s) < steps.indexOf(visit.etapa),
-                            )
-                            .map((s) => (
-                              <button
-                                key={s}
-                                type="button"
-                                onClick={() => run(() => save(s))}
-                              >
-                                Editar {labels[s]}
-                              </button>
-                            ))}
-                        </div>
+                    </AlertDescription>
+                  </Alert>
+                </div>
+              )}
+
+              {history !== null && (
+                <div className="px-4 pt-4 sm:px-6">
+                  <Card size="sm" className="bg-muted/30" aria-label="Histórico de correções">
+                    <CardHeader className="border-b">
+                      <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                        <History className="size-4 text-primary" aria-hidden="true" />
+                        Histórico de correções
+                      </CardTitle>
+                      <CardAction>
+                        <Button type="button" variant="ghost" size="xs" onClick={() => setHistory(null)}>
+                          <X data-icon="inline-start" />
+                          Fechar
+                        </Button>
+                      </CardAction>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {!history.length && (
+                        <p className="m-0 text-sm text-muted-foreground">Nenhuma correção registrada até o momento.</p>
                       )}
-                    </form>
+                      {history.map((event) => (
+                        <details
+                          key={`${event.alteracao.revisao}-${event.em}`}
+                          open
+                          className="rounded-lg border bg-card p-3"
+                        >
+                          <summary className="mb-2 cursor-pointer text-sm font-semibold tabular-nums">
+                            {labelMap[event.alteracao.etapa] ?? event.alteracao.etapa} ·{" "}
+                            {new Date(event.em).toLocaleString("pt-BR", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                            })}{" "}
+                            · Unidade {event.unidade}
+                          </summary>
+                          <DiffTable rows={formatDiffEntries(event.alteracao.campos, labelMap)} />
+                        </details>
+                      ))}
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
+                <div className="min-h-96 space-y-6 bg-muted/20 px-4 pt-5 pb-8 sm:px-6">
+                  {saved &&
+                    activeEtapas.slice(0, steps.indexOf(saved.etapa)).map((etapa) => {
+                      const EtapaIcon = stageIconFor(etapa.codigo);
+                      return (
+                        <section className="flex flex-col gap-2" key={etapa.codigo}>
+                          <div className="max-w-full self-start break-words rounded-2xl rounded-bl-sm border border-assistant-border bg-assistant-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
+                            <p className="m-0 mb-1 flex items-center gap-1.5 font-semibold">
+                              <EtapaIcon className="size-4 text-primary" aria-hidden="true" />
+                              Assistente · {etapa.rotulo}
+                            </p>
+                            <p className="m-0 text-foreground/90">{etapa.descricao}</p>
+                          </div>
+                          <div className="max-w-full self-end break-words rounded-2xl rounded-br-sm border border-user-border bg-user-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
+                            <p className="m-0 mb-1 flex items-center gap-1.5 font-semibold">
+                              <UserRound className="size-4 text-primary" aria-hidden="true" />
+                              Sua resposta
+                            </p>
+                            <p className="m-0 text-foreground/90">{summarizeStepAnswer(etapa, saved, labelMap)}</p>
+                          </div>
+                        </section>
+                      );
+                    })}
+
+                  <div className="flex flex-col gap-3">
+                    <div className="max-w-full self-start break-words rounded-2xl rounded-bl-sm border border-assistant-border bg-assistant-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
+                      <p className="m-0 mb-1 flex items-center gap-1.5 font-semibold">
+                        <ActiveStageIcon className="size-4 text-primary" aria-hidden="true" />
+                        Assistente ·{" "}
+                        {correction
+                          ? `Corrigindo ${labelMap[correction] ?? correction}`
+                          : (labelMap[activeStep] ?? activeStep)}
+                      </p>
+                      <p className="m-0 text-foreground/90">{activeStep ? promptFor(activeStep) : ""}</p>
+                    </div>
+
+                    <Card className="w-full self-end sm:w-[min(94%,48rem)]">
+                      <form
+                        onChange={() => dismissErrorToast()}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (correction) {
+                            if (confirming) void run(saveCorrection);
+                            else setConfirming(true);
+                            return;
+                          }
+                          void run(async () => {
+                            if (screen === "opening") {
+                              show(
+                                await api<Visit>("atendimentos", "POST", {
+                                  doenca: roteiro?.doenca,
+                                  tipo: kind,
+                                  situacao: situation,
+                                  esquema: regimen,
+                                }),
+                                "Atendimento salvo",
+                              );
+                            } else if (step && steps.length) {
+                              await save(steps[Math.min(stepIndex + 1, steps.length - 1)]);
+                            }
+                          });
+                        }}
+                      >
+                        <CardHeader className="border-b pb-3">
+                          <CardTitle>
+                            <h2 ref={heading} tabIndex={-1} className="m-0 flex items-center gap-2 text-base font-semibold">
+                              {correction ? (
+                                <Pencil className="size-4 text-warning-fg" aria-hidden="true" />
+                              ) : (
+                                <ActiveStageIcon className="size-4 text-primary" aria-hidden="true" />
+                              )}
+                              {correction ? "Corrigir · " : ""}
+                              {activeStep ? (labelMap[activeStep] ?? activeStep) : ""}
+                            </h2>
+                          </CardTitle>
+                          {correction && visit && (
+                            <CardAction>
+                              <Badge className="border-warning-border bg-warning-bg text-warning-fg">
+                                Progresso em: {labelMap[visit.etapa] ?? visit.etapa}
+                              </Badge>
+                            </CardAction>
+                          )}
+                        </CardHeader>
+
+                        <CardContent className="space-y-4 pt-4">
+                          <fieldset className="m-0 min-w-0 border-0 p-0" disabled={confirming}>
+                            {(screen === "opening" || hasField("tipo")) && (
+                              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                <Field
+                                  label="Tipo de cuidado"
+                                  required
+                                  options={visit?.opcoes.tipos ?? Object.keys(catalog)}
+                                  labelMap={labelMap}
+                                  value={visit?.tipo ?? kind}
+                                  onChange={(v) =>
+                                    visit ? edit({ tipo: v as Kind, esquema: "" }) : (setKind(v), setRegimen(""))
+                                  }
+                                />
+                                <Field
+                                  label="Situação do tratamento"
+                                  required
+                                  options={situations}
+                                  labelMap={labelMap}
+                                  value={visit?.situacao ?? situation}
+                                  onChange={(v) => (visit ? edit({ situacao: v }) : setSituation(v))}
+                                />
+                                <Field
+                                  label="Esquema informado"
+                                  options={
+                                    visit
+                                      ? (visit.opcoes.esquemas_por_percurso[visit.tipo] ?? [])
+                                      : (catalog[kind] ?? [])
+                                  }
+                                  labelMap={labelMap}
+                                  value={visit?.esquema ?? regimen}
+                                  onChange={(v) => (visit ? edit({ esquema: v }) : setRegimen(v))}
+                                />
+                                {visit && hasField("idade") && (
+                                  <Field
+                                    label="Idade em anos (opcional)"
+                                    type="number"
+                                    min={0}
+                                    max={120}
+                                    value={visit.idade}
+                                    onChange={(idade) => edit({ idade })}
+                                  />
+                                )}
+                                {visit && hasField("peso") && (
+                                  <Field
+                                    label="Peso atual em kg (opcional)"
+                                    type="number"
+                                    min={0.5}
+                                    max={500}
+                                    step="any"
+                                    value={visit.peso}
+                                    onChange={(peso) => edit({ peso })}
+                                  />
+                                )}
+                              </div>
+                            )}
+
+                            {visit && hasField("documentos") && (
+                              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                {visit.checklist.map((item) => (
+                                  <Field
+                                    key={item.codigo}
+                                    label={item.rotulo}
+                                    value={visit.documentos[item.codigo]}
+                                    options={["presente", "ausente", "incompleto", "nao_informado"]}
+                                    labelMap={labelMap}
+                                    onChange={(v) =>
+                                      edit({
+                                        documentos: {
+                                          ...visit.documentos,
+                                          [item.codigo]: v || "nao_informado",
+                                        },
+                                      })
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            )}
+
+                            {visit && hasField("prescricao") && (
+                              <PrescriptionForm
+                                visit={visit}
+                                change={(prescricao) => edit({ prescricao })}
+                              />
+                            )}
+
+                            {visit && hasField("diagnostico") && (
+                              <DiagnosisForm
+                                kind={visit.tipo}
+                                value={visit.diagnostico}
+                                options={visit.opcoes.diagnostico ?? {}}
+                                meta={visit.opcoes.diagnostico_meta}
+                                labelMap={labelMap}
+                                change={(diagnostico) => edit({ diagnostico })}
+                              />
+                            )}
+
+                            {visit && hasField("concomitantes") && (
+                              <ConcomitantForm
+                                value={visit.concomitantes}
+                                options={visit.opcoes.concomitantes}
+                                labelMap={labelMap}
+                                change={(concomitantes) => edit({ concomitantes })}
+                              />
+                            )}
+                          </fieldset>
+
+                          {visit && isLastStep && !correction && <Review v={visit} labelMap={labelMap} />}
+
+                          {correction && confirming && (
+                            <Alert
+                              className="border-warning-border bg-warning-bg text-warning-fg"
+                              aria-label="Conferir alterações antes de confirmar"
+                            >
+                              <AlertTriangle />
+                              <AlertTitle>Confira as alterações da correção</AlertTitle>
+                              <AlertDescription className="space-y-2 text-warning-fg">
+                                <p role="status" className="m-0 text-sm">
+                                  A confirmação recalcula todas as regras dependentes e registra a alteração no histórico.
+                                </p>
+                                <DiffTable rows={localDiff} />
+                              </AlertDescription>
+                            </Alert>
+                          )}
+
+                          <div className="flex flex-wrap justify-end gap-2.5 pt-3">
+                            {correction ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => {
+                                    if (saved) show(saved, "Correção cancelada.");
+                                    dismissErrorToast();
+                                  }}
+                                >
+                                  <X data-icon="inline-start" />
+                                  Cancelar correção
+                                </Button>
+                                {confirming && (
+                                  <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
+                                    <RotateCcw data-icon="inline-start" />
+                                    Voltar à edição
+                                  </Button>
+                                )}
+                                <Button type="submit" disabled={stale || (confirming && !localDiff.length)}>
+                                  {confirming ? <Check data-icon="inline-start" /> : <ClipboardCheck data-icon="inline-start" />}
+                                  {confirming ? "Confirmar correção" : "Revisar correção"}
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                {step && visit && !isLastStep && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={stale}
+                                    onClick={() => void run(() => save(step))}
+                                  >
+                                    <Save data-icon="inline-start" />
+                                    Salvar etapa
+                                  </Button>
+                                )}
+                                {!isLastStep && (
+                                  <Button
+                                    type="submit"
+                                    disabled={stale || (screen === "opening" && !roteiro)}
+                                  >
+                                    {stepIndex === steps.length - 2 ? (
+                                      <>
+                                        <ClipboardCheck data-icon="inline-start" />
+                                        Salvar e revisar
+                                      </>
+                                    ) : (
+                                      <>
+                                        Salvar e continuar
+                                        <ArrowRight data-icon="inline-end" />
+                                      </>
+                                    )}
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </CardContent>
+                      </form>
+                    </Card>
                   </div>
                 </div>
-              </>
-            )}
-          </fieldset>
-        </section>
+              </fieldset>
+            </Card>
+          </div>
+        )}
       </main>
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+
+createRoot(document.getElementById("root")!).render(
+  <>
+    <ToastContainer
+      position="bottom-right"
+      autoClose={8000}
+      closeOnClick={false}
+      newestOnTop
+      pauseOnHover
+      theme="light"
+    />
+    <AccessGate>{(expired) => <App expired={expired} />}</AccessGate>
+  </>,
+);

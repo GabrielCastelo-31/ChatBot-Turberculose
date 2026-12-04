@@ -1,12 +1,8 @@
-"""Regras clínicas e documentais componíveis (padrão Composite)."""
+"""Regras clínicas e documentais componíveis (padrão Composite), sem acoplamento a doença específica."""
 from dataclasses import dataclass
 from typing import Literal, Protocol
+from .medicine_names import extract_principles
 
-DEFAULT_CHECKLIST_ITEMS = (
-    ("foto", "Documento com foto"),
-    ("sus", "Cartão do SUS"),
-    ("prescricao", "Prescrição"),
-)
 MED_REQUIRED_FIELDS = (
     ("nome", "nome"),
     ("forma", "forma"),
@@ -42,25 +38,29 @@ class GrupoDeRegras:
         return achados
 
 
-class RegraLimitacoesPrototipo:
+class RegraLimitacoesConfiguradas:
+    """Emite as limitações declaradas na versão do roteiro (vindo do PostgreSQL)."""
+
+    def __init__(self, limitacoes: tuple[str, ...], fonte: str = ""):
+        self.limitacoes = limitacoes
+        self.fonte = fonte
+
     def avaliar(self, record: dict) -> list[Achado]:
         return [
             Achado(
-                regra_id="PROTO-ESCOPO-01",
+                regra_id=f"ROTEIRO-LIMITACAO-{i:02d}",
                 tipo="limitacao",
-                mensagem="Esquema, dose, interações e segurança clínica não foram avaliados neste protótipo.",
-                fonte="Requisitos v0.2 (RT-02)",
-            ),
-            Achado(
-                regra_id="PROTO-VALIDADE-01",
-                tipo="limitacao",
-                mensagem="Prazo de validade da receita depende das diretrizes aplicáveis e da revisão profissional.",
-                fonte="Protocolo de Cuidado Farmacêutico TB/ILTB, seção 8.4.2",
-            ),
+                mensagem=mensagem,
+                fonte=self.fonte,
+            )
+            for i, mensagem in enumerate(self.limitacoes, start=1)
         ]
 
 
 class RegraDadosAntropometricos:
+    def __init__(self, fonte: str = ""):
+        self.fonte = fonte
+
     def avaliar(self, record: dict) -> list[Achado]:
         if record["idade"] is None or record["peso"] is None:
             return [
@@ -68,14 +68,14 @@ class RegraDadosAntropometricos:
                     regra_id="CLIN-ANTROP-01",
                     tipo="limitacao",
                     mensagem="Dose não avaliável: idade ou peso ausente.",
-                    fonte="Requisitos v0.2 (US-005 / RT-02)",
+                    fonte=self.fonte,
                 )
             ]
         return []
 
 
 class RegraChecklistDocumentos:
-    def __init__(self, itens: tuple[tuple[str, str], ...] = DEFAULT_CHECKLIST_ITEMS):
+    def __init__(self, itens: tuple[tuple[str, str], ...]):
         self.itens = itens
 
     def avaliar(self, record: dict) -> list[Achado]:
@@ -88,13 +88,15 @@ class RegraChecklistDocumentos:
                         regra_id=f"DOC-CHECKLIST-{key.upper()}",
                         tipo="pendencia",
                         mensagem=f"{label}: {estado.replace('_', ' ')}.",
-                        fonte="Requisitos v0.2 (US-003)",
                     )
                 )
         return achados
 
 
 class RegraCabecalhoPrescricao:
+    def __init__(self, vias_minimas: int = 2):
+        self.vias_minimas = vias_minimas
+
     def avaliar(self, record: dict) -> list[Achado]:
         p = record["prescricao"]
         achados: list[Achado] = []
@@ -105,25 +107,21 @@ class RegraCabecalhoPrescricao:
                         regra_id=f"RX-{key.upper()}",
                         tipo="pendencia",
                         mensagem=f"Prescrição: {label.lower()} não informado.",
-                        fonte="Requisitos v0.2 (US-012)",
                     )
                 )
-        if p["vias"] is None or p["vias"] < 2:
-            achados.append(
-                Achado(
-                    regra_id="RX-VIAS",
-                    tipo="pendencia",
-                    mensagem="Prescrição: duas vias não confirmadas.",
-                    fonte="Etapas do Assistente de Dispensação",
-                )
+        if self.vias_minimas > 0 and (p["vias"] is None or p["vias"] < self.vias_minimas):
+            msg = (
+                "Prescrição: duas vias não confirmadas."
+                if self.vias_minimas == 2
+                else f"Prescrição: mínimo de {self.vias_minimas} via(s) não confirmado."
             )
+            achados.append(Achado(regra_id="RX-VIAS", tipo="pendencia", mensagem=msg))
         if not p["medicamentos"]:
             achados.append(
                 Achado(
                     regra_id="RX-SEM-MEDICAMENTOS",
                     tipo="pendencia",
                     mensagem="Prescrição: nenhum medicamento registrado.",
-                    fonte="Requisitos v0.2 (US-012)",
                 )
             )
         return achados
@@ -140,7 +138,6 @@ class RegraItensMedicamentos:
                             regra_id=f"RX-MED-{key.upper()}",
                             tipo="pendencia",
                             mensagem=f"Medicamento {i}: {label} não informado.",
-                            fonte="Requisitos v0.2 (US-012)",
                         )
                     )
             if med["horario_prescrito"] and med["horario_planejado"]:
@@ -150,7 +147,6 @@ class RegraItensMedicamentos:
                             regra_id="RX-MED-APRAZAMENTO-DIVERGENTE",
                             tipo="pendencia",
                             mensagem=f"Medicamento {i}: horário planejado diverge do prescrito; revisar aprazamento.",
-                            fonte="Requisitos v0.2 (US-012)",
                         )
                     )
             else:
@@ -159,15 +155,15 @@ class RegraItensMedicamentos:
                         regra_id="RX-MED-APRAZAMENTO-NAO-AVALIAVEL",
                         tipo="limitacao",
                         mensagem=f"Medicamento {i}: aprazamento não comparável sem os dois horários.",
-                        fonte="Requisitos v0.2 (US-012 / RT-02)",
                     )
                 )
         return achados
 
 
 class RegraValidadePrescricao:
-    def __init__(self, prescricao_doc_key: str = "prescricao"):
+    def __init__(self, prescricao_doc_key: str = "prescricao", fonte: str = ""):
         self.prescricao_doc_key = prescricao_doc_key
+        self.fonte = fonte
 
     def avaliar(self, record: dict) -> list[Achado]:
         validade = record["prescricao"]["validade_profissional"]
@@ -177,7 +173,7 @@ class RegraValidadePrescricao:
                     regra_id="RX-VALIDADE-PENDENTE",
                     tipo="pendencia",
                     mensagem="Validade da prescrição: revisão profissional pendente.",
-                    fonte="Protocolo de Cuidado Farmacêutico TB/ILTB, seção 8.4.2",
+                    fonte=self.fonte,
                 )
             ]
         if validade == "irregular":
@@ -186,7 +182,7 @@ class RegraValidadePrescricao:
                     regra_id="RX-VALIDADE-IRREGULAR",
                     tipo="pendencia",
                     mensagem="Validade da prescrição: marcada irregular pelo profissional.",
-                    fonte="Protocolo de Cuidado Farmacêutico TB/ILTB, seção 8.4.2",
+                    fonte=self.fonte,
                 )
             ]
         if (
@@ -198,22 +194,126 @@ class RegraValidadePrescricao:
                     regra_id="RX-VALIDADE-SEM-PRESCRICAO",
                     tipo="pendencia",
                     mensagem="Validade marcada regular sem prescrição presente; confirmar a conferência documental.",
-                    fonte="Requisitos v0.2 (US-003 / US-012)",
                 )
             ]
         return []
 
 
+class RegraConcomitantes:
+    """Revisa preenchimento, identificação por princípio ativo e duplicidades (US-008)."""
+
+    def __init__(self, fonte: str = ""):
+        self.fonte = fonte
+
+    def avaliar(self, record: dict) -> list[Achado]:
+        concomitants = record.get("concomitantes", {"estado": "nao_informado", "itens": []})
+        if concomitants["estado"] == "nao_informado":
+            return [
+                Achado(
+                    "CONC-SITUACAO",
+                    "pendencia",
+                    "Confirme a situação de uso concomitante.",
+                    self.fonte,
+                )
+            ]
+        if concomitants["estado"] == "nao_usa":
+            return []
+        if not concomitants["itens"]:
+            return [
+                Achado(
+                    "CONC-ITENS",
+                    "pendencia",
+                    "Registre os itens de uso concomitante.",
+                    self.fonte,
+                )
+            ]
+        seen: dict[str, str] = {}
+        for med in record["prescricao"]["medicamentos"]:
+            for principle in extract_principles(med.get("nome", "")):
+                seen.setdefault(principle, "prescrição")
+
+        findings: list[Achado] = []
+        for i, item in enumerate(concomitants["itens"], 1):
+            label = f"Concomitante {i}"
+            if item["categoria"] == "medicamento":
+                catalog = item.get("catalogo") or {}
+                principio_ativo = catalog.get("principio_ativo", "")
+                substances = catalog.get("substancias", [])
+                if principio_ativo:
+                    principles = sorted(extract_principles(principio_ativo))
+                elif substances:
+                    principles = sorted({s["principio"] for s in substances if s.get("principio")})
+                else:
+                    findings.append(
+                        Achado(
+                            "CONC-IDENTIFICAR",
+                            "limitacao",
+                            f"{label}: princípio ativo pendente de confirmação no catálogo.",
+                            self.fonte,
+                        )
+                    )
+                    principles = sorted(extract_principles(item.get("entrada_original", "")))
+                for principle in principles:
+                    if principle in seen:
+                        findings.append(
+                            Achado(
+                                "CONC-REPETICAO",
+                                "alerta",
+                                f"{label}: possível repetição de {principle} com {seen[principle]}.",
+                                self.fonte,
+                            )
+                        )
+                    else:
+                        seen[principle] = label.lower()
+                if not item.get("concentracao") and not (item.get("catalogo") or {}).get("concentracao"):
+                    findings.append(
+                        Achado(
+                            "CONC-CONCENTRACAO",
+                            "pendencia",
+                            f"{label}: concentração não informada.",
+                            self.fonte,
+                        )
+                    )
+            if not item.get("horarios") and not item.get("horarios_sugeridos") and item.get("tipo_aprazamento") != "SOB_DEMANDA":
+                findings.append(
+                    Achado(
+                        "CONC-HORARIO",
+                        "pendencia",
+                        f"{label}: horários não informados.",
+                        self.fonte,
+                    )
+                )
+        findings.append(
+            Achado(
+                "CONC-INTERACOES-PENDENTE",
+                "limitacao",
+                "Verificação automatizada de interações medicamentosas e alimentares depende da matriz clínica aprovada; revisar interações profissionalmente.",
+                self.fonte,
+            )
+        )
+        return findings
+
+
 def montar_revisao_padrao(
-    checklist_itens: tuple[tuple[str, str], ...] = DEFAULT_CHECKLIST_ITEMS,
+    *,
+    checklist_itens: tuple[tuple[str, str], ...],
+    vias_minimas: int = 2,
+    limitacoes_padrao: tuple[str, ...] = (),
+    fonte_referencia: str = "",
+    prescricao_doc_key: str = "prescricao",
 ) -> GrupoDeRegras:
-    pilar_limitacoes = GrupoDeRegras((RegraLimitacoesPrototipo(), RegraDadosAntropometricos()))
+    pilar_limitacoes = GrupoDeRegras(
+        (
+            RegraLimitacoesConfiguradas(limitacoes_padrao, fonte=fonte_referencia),
+            RegraDadosAntropometricos(fonte=fonte_referencia),
+        )
+    )
     pilar_documental = GrupoDeRegras(
         (
             RegraChecklistDocumentos(checklist_itens),
-            RegraCabecalhoPrescricao(),
+            RegraCabecalhoPrescricao(vias_minimas=vias_minimas),
             RegraItensMedicamentos(),
-            RegraValidadePrescricao(),
+            RegraValidadePrescricao(prescricao_doc_key=prescricao_doc_key, fonte=fonte_referencia),
         )
     )
     return GrupoDeRegras((pilar_limitacoes, pilar_documental))

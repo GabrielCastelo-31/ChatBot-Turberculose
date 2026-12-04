@@ -10,7 +10,7 @@ O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na
 
 Backend e Frontend começam em paralelo e não dependem um do outro. Cada job instala suas dependências uma única vez e executa passos identificados como Lint, Tests e Quality. Uma falha interrompe os passos posteriores daquele componente, mas não cancela o outro job. Build and integration depende da aprovação de ambos. Relatórios ficam nos artefatos `test-reports-backend` e `test-reports-frontend` por sete dias, inclusive após falhas nos testes que produzam relatórios.
 
-Backend e Frontend executam diretamente em runners `ubuntu-24.04`. `actions/setup-python` seleciona Python 3.12 e `actions/setup-node` seleciona Node 22. O job Frontend usa `defaults.run.working-directory: frontend`: todos os passos `run` desse job começam na pasta frontend. Essa configuração não altera os caminhos de `with` das actions, que continuam relativos ao workspace. As imagens da aplicação continuam sendo construídas pelos Dockerfiles no job Build and integration.
+Backend e Frontend executam diretamente em runners `ubuntu-24.04`. `actions/setup-python` seleciona Python 3.14 e `actions/setup-node` seleciona Node 22. O job Frontend usa `defaults.run.working-directory: frontend`: todos os passos `run` desse job começam na pasta frontend. Essa configuração não altera os caminhos de `with` das actions, que continuam relativos ao workspace. As imagens da aplicação continuam sendo construídas pelos Dockerfiles no job Build and integration.
 
 ## Caches e build
 
@@ -28,16 +28,16 @@ O workflow define o passo de checkout com `&checkout` e o reutiliza com `*checko
 
 ## Escopo da cobertura
 
-A cobertura Python inclui linhas e ramos de `backend/domain.py`, `backend/application.py`, `backend/strategy.py` e `backend/rules.py`. O adaptador PostgreSQL (`backend/repository.py`, `backend/schema.py`) e a API têm verificação de integração separada, sem entrar nessa porcentagem. O frontend exige 90% em linhas, ramos, funções e instruções de `src/types.ts`, onde está o cliente HTTP. Esse limite é aplicado pelo Vitest no passo de testes do job Frontend. Não é cobertura das telas React: testes de componentes e navegador ainda precisam ser ampliados.
+A cobertura Python inclui linhas e ramos de `backend/domain.py`, `backend/application.py`, `backend/strategy.py`, `backend/rules.py`, `backend/diseases/tb.py`, `backend/access.py`, `backend/authx_adapter.py`, `backend/concomitants.py`, `backend/medicine_names.py`, `backend/cmed_curated.py` e `backend/cmed_parser.py` (mínimo de 85% em `pyproject.toml`). Os adaptadores PostgreSQL (`backend/repository.py`, `backend/access_repository.py`, `backend/cmed.py`, `backend/schema.py`) e a API (`backend/api.py`, `backend/access_api.py`) têm verificação de integração real em `backend/check_postgres.py`. O frontend exige 90% em linhas, ramos, funções e instruções de `src/types.ts` (cliente HTTP com CSRF e refresh transparente) e `src/navigation.ts` (navegação entre etapas e formatação legível de diffs/turnos). Esse limite é aplicado pelo Vitest no passo de testes do job Frontend.
 
-Os testes verificam validação de entradas, transições, atualização parcial, bloqueio de troca de percurso após transcrição, pendências documentais, horários transcritos e manutenção das limitações clínicas. No cliente HTTP, verificam leituras, erros e preservação da chave de idempotência ao repetir uma gravação incerta. O teste PostgreSQL verifica persistência, concorrência, idempotência e rollback de alterações inválidas.
+Os testes verificam validação de entradas, transições e saltos do menu lateral, atualização parcial e trilha `antes → depois` em `PATCH` e correções confirmadas (US-004), bloqueio de troca de percurso após transcrição, diagnóstico e compatibilidade de esquema em TB/ILTB (US-006), parser CMED e normalização de radicais DCB/concomitantes (US-008), e ciclo de vida completo de contas profissionais, hash Argon2id, tokens JWT/CSRF AuthX, rotação de refresh com detecção de reuso, lockout, hierarquia de papéis, autoproteção e revogação (US-001/US-051). No frontend, verificam leituras, envio de `X-CSRF-TOKEN`, deduplicação de refresh em 401, erros, preservação e limpeza da chave de idempotência no logout, plano de navegação do menu lateral fixo e formatação legível de diffs. O teste PostgreSQL verifica migrações reversíveis, persistência, concorrência, idempotência, segurança HTTP/CSRF (403 sem `X-CSRF-TOKEN`, rotação e replay em `/api/auth/refresh`), busca CMED agrupada por produto e rollback de alterações inválidas.
 
 ## Executar localmente
 
-Use Python 3.12 e Node 22 atualizado (mínimo 22.13 para as ferramentas de lint). Na raiz:
+Use Python 3.14 e Node 22 atualizado (mínimo 22.13 para as ferramentas de lint). Na raiz:
 
 ```sh
-python3.12 -m venv .venv
+python3.14 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements-dev.txt
 npm ci --prefix frontend --prefer-offline --no-audit
 
@@ -65,7 +65,7 @@ Execute o último comando mesmo se o teste falhar. Esse arquivo Compose é indep
 ## Procedimento de pré-commit
 
 1. Inspecione `git status --short`, `git diff` e `git diff --cached`. Identifique os componentes afetados e mantenha alterações de outras tarefas fora do commit.
-2. Confira `python3.12 --version`, `.venv/bin/python --version` e `node --version`. Um `.venv` já existente mantém a versão com que foi criado; o comando de criação não garante a migração de um ambiente antigo. Se houver divergência, prepare outro ambiente Python 3.12 e use seu interpretador nos comandos. Registre quando uma validação local usar runtime diferente do CI.
+2. Confira `python3.14 --version`, `.venv/bin/python --version` e `node --version`. Um `.venv` já existente mantém a versão com que foi criado; o comando de criação não garante a migração de um ambiente antigo. Se houver divergência, prepare outro ambiente Python 3.14 e use seu interpretador nos comandos. Registre quando uma validação local usar runtime diferente do CI.
 3. Instale as dependências pelos comandos acima. `make install` usa apenas os requisitos de execução Python e `npm install`: ele não prepara sozinho o conjunto de ferramentas de CI. `make setup` e os scripts `tests/browser.cjs`/`server.py` citados nas seções históricas do README não são o procedimento atual.
 4. Execute os checks da tabela abaixo. Um comando com saída diferente de zero é falha; corrija a causa ou relate o impedimento. Preserve os limites de cobertura e as regras configuradas ao corrigir o código.
 5. Revise o diff final, execute `git diff --check` e confira o index antes de criar o commit. Inclua apenas arquivos da tarefa, sem `.env`, caches, relatórios gerados ou dados de atendimento. Informe quais checks passaram e quais ficaram pendentes.
@@ -74,7 +74,7 @@ Execute o último comando mesmo se o teste falhar. Esse arquivo Compose é indep
 | --- | --- |
 | Código ou testes Python | Ruff, pytest com cobertura e `pip check`, usando os comandos da seção anterior. |
 | Código ou testes frontend | ESLint, TypeScript, Vitest com cobertura e build do frontend. |
-| Dependências Python | Instalação em ambiente Python 3.12 limpo, checks de backend e build/integração quando afetar a aplicação empacotada. |
+| Dependências Python | Instalação em ambiente Python 3.14 limpo, checks de backend e build/integração quando afetar a aplicação empacotada. |
 | Dependências Node | Instalação com `npm ci`, checks de frontend, `npm audit --audit-level=high` e build. Inclua o lockfile atualizado quando o manifesto mudar. |
 | API, repositório PostgreSQL ou migrações | Checks de backend e integração descartável; alterações de contrato também exigem os checks do frontend consumidor. |
 | Dockerfiles, Nginx ou Compose de CI | Build com Bake e integração com `--no-build`, incluindo verificações HTTP e limpeza. |
@@ -89,7 +89,7 @@ Para reproduzir a verificação HTTP depois de iniciar a stack, execute na raiz 
 set -euo pipefail
 address=$(docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml port frontend 8080)
 curl --fail --silent --show-error "http://${address}/" > /dev/null
-curl --fail --silent --show-error "http://${address}/api/roteiro" | python3.12 -c 'import json,sys; assert set(json.load(sys.stdin)["esquemas"]) == {"tb", "iltb"}'
+curl --fail --silent --show-error "http://${address}/api/roteiro" | python3.14 -c 'import json,sys; assert set(json.load(sys.stdin)["esquemas"]) == {"tb", "iltb"}'
 ```
 
 Ao terminar, execute o comando `down` da seção anterior mesmo se a integração falhar. Use um nome de projeto Compose exclusivo se outra pessoa ou agente estiver validando em paralelo. Evite builds simultâneos que sobrescrevam as mesmas tags locais `tb-ci-backend:local` e `tb-ci-frontend:local`; essas tags são compartilhadas pelo daemon, independentemente do nome do projeto Compose.
@@ -137,4 +137,4 @@ O serviço remoto de cache do GitHub e a comparação de duas execuções remota
 
 O build de imagens pode ser executado no CI ou na etapa de entrega; não é um requisito de sintaxe do GitHub nem precisa ser duplicado nas duas etapas. Neste projeto, o job final é mantido porque verifica empacotamento, migrações e integração com PostgreSQL, além dos testes unitários. No futuro CD, a proposta é publicar as imagens aprovadas em um registry e implantar pelos mesmos digests, evitando reconstruí-las depois da validação. Atualmente as imagens só são carregadas no Docker temporário do runner e não ficam disponíveis para outro job ou workflow depois que ele termina. [Testar antes de publicar](https://docs.docker.com/build/ci/github-actions/test-before-push/).
 
-Na troca para as actions de setup, actionlint e a inspeção de diretórios/caches passaram. Os 47 testes Python foram repetidos fora de contêiner, em ambiente temporário Python 3.12; Ruff e `pip check` passaram. No frontend, ESLint, TypeScript e os seis testes passaram a partir da própria pasta frontend (Node 26 local; o CI continua configurado para Node 22). A execução remota das actions de setup e seus caches permanece pendente após publicação.
+Na troca para as actions de setup, actionlint e a inspeção de diretórios/caches passaram. Os 47 testes Python foram repetidos fora de contêiner, em ambiente temporário Python 3.14; Ruff e `pip check` passaram. No frontend, ESLint, TypeScript e os seis testes passaram a partir da própria pasta frontend (Node 26 local; o CI continua configurado para Node 22). A execução remota das actions de setup e seus caches permanece pendente após publicação.

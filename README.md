@@ -1,6 +1,46 @@
 # Assistente TB e ILTB — primeira entrega
 
-Sistema de apoio ao atendimento farmacêutico de TB e ILTB, destinado ao uso por **farmacêuticos com pacientes reais**. A implementação atual ainda tem pendências de contas individuais, autorização por perfil, armazenamento institucional e homologação clínica. A revisão clínica e a decisão de dispensação cabem ao farmacêutico.
+Sistema de apoio ao atendimento farmacêutico de TB e ILTB, destinado ao uso por **farmacêuticos com pacientes reais**. A segunda entrega implementa acesso individual por perfil e unidade, diagnóstico, concomitantes e correções auditadas. A liberação depende da configuração institucional de privacidade e armazenamento e da homologação clínica. A revisão clínica e a decisão de dispensação cabem ao farmacêutico.
+
+## Fluxo visual da aplicação
+
+```mermaid
+flowchart TB
+    subgraph FRONT["Frontend (frontend/)"]
+        UI["src/components/ui/ (shadcn base-nova)\nsrc/access.tsx + src/sidebar.tsx + src/main.tsx\nsrc/clinical-fields.tsx + src/fields.tsx + src/toast.tsx"] --> NAV["src/navigation.ts + src/types.ts"] --> NGINX["nginx.conf (/api/)"]
+    end
+
+    subgraph HTTP["API (backend/)"]
+        API["api.py + access_api.py (FastAPI)\nauthx_adapter.py (AuthX JWT/CSRF)"]
+    end
+
+    subgraph CORE["Núcleo Hexagonal (backend/)"]
+        APP["application.py\nAtendimento (Facade) + Portas"]
+        ACC["access.py\nAccessService (Domínio)"]
+        STRAT["strategy.py + diseases/tb.py\nStrategy, State, Factory e Módulo TB"]
+        DOM["domain.py + concomitants.py\nmedicine_names.py + cmed_curated.py + cmed_parser.py"]
+        RULES["rules.py\nComposite de regras"]
+        APP --> STRAT
+        APP --> DOM
+        STRAT --> RULES
+    end
+
+    subgraph PERSIST["Persistência (backend/)"]
+        REPO["repository.py + access_repository.py + cmed.py"] --> SCHEMA["schema.py (SQLAlchemy Core)"]
+        MIG["migrations/ (Alembic)"] --> PG[("PostgreSQL + pg_trgm + pgvector")]
+        REPO --> PG
+    end
+
+    NGINX --> API
+    API --> APP
+    API --> ACC
+    APP -.-> REPO
+    ACC -.-> REPO
+```
+
+Detalhes do fluxo de gravação, do modelo de dados e das decisões arquiteturais estão em [docs/arquitetura.md](docs/arquitetura.md), [docs/der-atendimento.md](docs/der-atendimento.md) e [docs/adr/0004-roteiros-versionados-e-monolito-modular.md](docs/adr/0004-roteiros-versionados-e-monolito-modular.md).
+
+[Configuração e operação da segunda entrega](docs/segunda-entrega.md).
 
 ## Integração contínua
 
@@ -14,22 +54,26 @@ Com Python, Node, npm, Make e Docker Compose disponíveis, execute na raiz:
 make dev
 ```
 
-O alvo prepara o ambiente local e aguarda a saúde dos serviços. Para reconstruir as imagens após alterações de código, use `make build`. O backend aplica as migrações Alembic ao iniciar. O endereço usa a porta `FRONTEND_PORT` do ambiente local. Com o valor de [.env.example](.env.example), abra [a aplicação](http://127.0.0.1:8765) ou o [contrato OpenAPI](http://127.0.0.1:8765/api/openapi.json). Consulte os [alvos disponíveis](Makefile).
+O alvo prepara o ambiente local e aguarda a saúde dos serviços. Alterações nos arquivos do frontend são atualizadas automaticamente no navegador; mudanças nas dependências exigem reconstruir a imagem com `make build`. O backend aplica as migrações Alembic ao iniciar. O endereço usa a porta `FRONTEND_PORT` do ambiente local. Com o valor de [.env.example](.env.example), abra [a aplicação](http://127.0.0.1:8765) ou o [contrato OpenAPI](http://127.0.0.1:8765/api/openapi.json). Consulte os [alvos disponíveis](Makefile). Para o fluxo de contas, use uma unidade provisionada e a configuração do [guia da segunda entrega](docs/segunda-entrega.md).
 
-Para verificar a retomada, abra um atendimento de teste, deixe o peso em branco, marque um documento ausente e transcreva dois medicamentos com horários distintos. Confira as pendências, anote o ID e execute `docker compose restart`. Após os serviços voltarem, use **Retomar** e confira a etapa e a ordem dos medicamentos. Os registros ficam no volume nomeado do PostgreSQL.
+Para verificar a retomada na stack descartável, abra um atendimento de teste, deixe o peso em branco, marque um documento ausente e transcreva dois medicamentos com horários distintos. Confira as pendências, anote o ID e reinicie os serviços do mesmo projeto Compose de teste. Após os serviços voltarem, use **Retomar** e confira a etapa e a ordem dos medicamentos. O ambiente de desenvolvimento local usa um volume persistente. A stack de CI descarta os dados quando removida.
 
 Para desenvolver uma história, consulte o [guia de arquitetura por tarefa](docs/arquitetura.md). Para reproduzir os testes de regressão e integração no banco descartável, siga o [procedimento de CI](docs/ci.md).
 
 ## Entrega e limites
 
-| História | Fatia demonstrada | Pendente para aceite integral |
+| História | Implementação | Pendente para aceite integral |
 | --- | --- | --- |
-| US-002 | Seleção de TB ativa/ILTB e situação do tratamento; criação e retomada na etapa salva, inclusive após reinício | Autenticação e identificação profissional reais (US-001); auditoria completa (US-048); roteiro clínico condicionado às fases futuras |
+| US-001 e US-051 | Conta individual, sessão revogável, autorização por papel e unidade e histórico administrativo | Política institucional e aceite no ambiente assistencial (RT-01 a RT-03) |
+| US-004 | Correção confirmada, proteção contra sobrescrita concorrente, recálculo e histórico com autoria | Auditoria clínica completa (US-048) |
+| US-006 | Forma, localização, gravidade, sensibilidade e fase, com revisão condicionada ao registro | Validação da adequação do esquema (US-013) |
+| US-008 | Catálogo CMED, texto original, aprazamento informado e sinalização de possível repetição | Matriz de interações aprovada (US-020 e US-021) |
+| US-002 | Seleção de TB ativa/ILTB e situação do tratamento; criação e retomada na etapa salva, inclusive após reinício | Auditoria completa (US-048) e integração com as avaliações clínicas subsequentes |
 | US-005 | Idade em anos e peso em kg opcionais, com validação de limites plausíveis; ID técnico gerado automaticamente para retomar o atendimento | Vínculo por identificador interno adiado por solicitação do usuário; regras de dose aprovadas (US-014) e política institucional de identificação |
 | US-003 | Presente, ausente, incompleto ou não informado para três documentos, com pendências sem bloquear a revisão | Confirmação do fluxo com farmacêuticos e integração com decisão de dispensação (US-034) |
 | US-012 | Transcrição estruturada, campos faltantes, comparação de horários e registro manual da validade | Regra institucional de validade aprovada; comparação clínica de esquema/dose/interações (US-013, US-014, US-020, US-045/046) |
 
-O estado `concluido` indica a **situação informada do tratamento** (US-002); não encerra o atendimento nem comprova cura. O sistema não calcula dose, não aprova prescrição e não autoriza dispensação. Campos faltantes produzem pendências ou limitações; não produzem conclusão de segurança. O intervalo de idade 0–120 anos e o de peso 0,5–500 kg são limites operacionais provisórios para rejeitar erros de digitação, não regras clínicas de dose. Pendências são derivadas novamente a cada leitura, de modo que uma correção não preserve alerta obsoleto. O registro mínimo de auditoria contém ID do atendimento, evento, horário, identificadores fixos de ator/unidade (ainda sem autenticação individual) e chave técnica de reenvio quando disponível; não é a trilha completa da US-048.
+O estado `concluido` indica a **situação informada do tratamento** (US-002); não encerra o atendimento nem comprova cura. O sistema não calcula dose, não aprova prescrição e não autoriza dispensação. Campos faltantes produzem pendências ou limitações; não produzem conclusão de segurança. O intervalo de idade 0–120 anos e o de peso 0,5–500 kg são limites operacionais provisórios para rejeitar erros de digitação, não regras clínicas de dose. Pendências são derivadas novamente a cada leitura, de modo que uma correção não preserve alerta obsoleto. As ações novas identificam a conta e a unidade autenticadas. Correções registram os campos alterados. A auditoria clínica completa segue na US-048.
 
 ## Fontes consultadas
 
@@ -38,7 +82,7 @@ O estado `concluido` indica a **situação informada do tratamento** (US-002); n
 - [Etapas para o Assistente de Dispensação, versão Markdown](<Documentos_Tecnicos/Tuberculose/Etapas para o Assistente de Dispensação- atualizando.md>), trecho de boas-vindas, documentação e análise técnica da prescrição; documento em atualização.
 - `Documentos_Tecnicos/Tuberculose/PROTOCOLO_CUIDADO_FARMACEUTICO_TB_ILTB_REVISADO.pdf`, seção 8.4.2, arquivo local com metadados de 23/09/2026. A seção remete os prazos de prescrição dos programas TB/ILTB às diretrizes específicas; por isso o protótipo pede a revisão profissional da validade e não infere um prazo único.
 
-As opções de transcrição de esquema, nome, forma e concentração seguem o feedback de 23/11/2026 em `.feedbacks/Testes 01 - 23_11_2026.pdf`. O JavaScript do site publicado no Figma ainda apresentava uma lista de fases diferente. Nesta fatia prevalece a correção solicitada pelo farmacêutico. Após haver transcrição, a mudança entre TB ativa e ILTB fica bloqueada até a definição da política clínica. A interface ainda utiliza os mesmos identificadores fixos de ator e unidade para todas as alterações; o vínculo com a identidade profissional autenticada permanece pendente.
+As opções de transcrição de esquema, nome, forma e concentração seguem o feedback de 23/11/2026 em `.feedbacks/Testes 01 - 23_11_2026.pdf`. O JavaScript do site publicado no Figma ainda apresentava uma lista de fases diferente. Nesta fatia prevalece a correção solicitada pelo farmacêutico. Após haver transcrição, a mudança entre TB ativa e ILTB fica bloqueada até a definição da política clínica.
 
 ## Verificação da primeira entrega em 26/11/2026
 
