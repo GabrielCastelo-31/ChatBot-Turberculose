@@ -1,6 +1,36 @@
-export type Step = "dados" | "documentos" | "prescricao" | "revisao";
-export type Kind = "tb" | "iltb";
-export type Summary = { id: string; tipo: Kind; situacao: string };
+export type Step = string;
+export type Kind = string;
+
+export type Summary = {
+  id: string;
+  tipo: Kind;
+  situacao: string;
+  etapa: Step;
+  rotulo_percurso: string;
+  rotulo_etapa: string;
+};
+
+export type EtapaMeta = {
+  codigo: Step;
+  rotulo: string;
+  descricao: string;
+  campos: string[];
+  permite_rag: boolean;
+};
+
+export type ChecklistItem = {
+  codigo: string;
+  rotulo: string;
+};
+
+export type RoteiroOpening = {
+  doenca: string;
+  esquemas: Record<string, string[]>;
+  etapas: EtapaMeta[];
+  checklist: ChecklistItem[];
+  rotulos: Record<string, string>;
+};
+
 export const medicationLabels = {
   nome: "Nome",
   forma: "Forma farmacêutica",
@@ -11,7 +41,9 @@ export const medicationLabels = {
   horario_prescrito: "Horário prescrito",
   horario_planejado: "Horário planejado",
 };
+
 export type Med = Record<keyof typeof medicationLabels, string>;
+
 export const emptyMed: Med = {
   nome: "",
   forma: "",
@@ -22,17 +54,106 @@ export const emptyMed: Med = {
   horario_prescrito: "",
   horario_planejado: "",
 };
-export const documentLabels = {
-  foto: "Documento com foto",
-  sus: "Cartão do SUS",
-  prescricao: "Prescrição",
+
+export type Diagnosis = {
+  forma: string;
+  gravidade: string;
+  sensibilidade: string;
+  fase: string;
+  localizacoes: string[];
+  outra_localizacao: string;
 };
-export type Visit = Summary & {
+
+export type DiagnosisMeta = {
+  percursos_sem_diagnostico: string[];
+  formas_com_localizacao: string[];
+  localizacao_livre: string;
+};
+
+export type ConcomitantOptions = {
+  estados: string[];
+  categorias: string[];
+  frequencias: string[];
+};
+
+export type SubstanceRef = {
+  nome: string;
+  principio: string;
+};
+
+export type CmedPresentation = {
+  id: number;
+  concentracao: string;
+  forma: string;
+  via: string;
+  comercializada: boolean;
+  hospitalar: boolean;
+};
+
+export type CmedProduct = {
+  produto_id: number;
+  produto: string;
+  tipo: string;
+  comercializado: boolean;
+  restricao_hospitalar: boolean;
+  substancias: SubstanceRef[];
+  apresentacoes: CmedPresentation[];
+};
+
+export type Presentation = {
+  id: number;
+  produto: string;
+  tipo: string;
+  concentracao: string;
+  forma: string;
+  via: string;
+  substancias: SubstanceRef[];
+};
+
+export type Concomitant = {
+  categoria: "medicamento" | "alimento" | "produto_saude";
+  entrada_original: string;
+  apresentacao_id: number | null;
+  concentracao: string;
+  quantidade_por_tomada: string;
+  unidade_tomada: string;
+  horarios: string[];
+  frequencia: string;
+  texto_frequencia: string;
+  confirmada: boolean;
+  catalogo: Presentation | null;
+  horarios_sugeridos?: string[];
+  ancoras_agenda?: string[];
+  tipo_aprazamento?: string | null;
+  tomadas_por_dia?: number | null;
+};
+
+export type Concomitants = {
+  estado: string;
+  itens: Concomitant[];
+};
+
+export type CorrectionEvent = {
+  ator: string;
+  unidade: string;
+  em: string;
+  alteracao: {
+    revisao: number;
+    etapa: string;
+    campos: Record<string, unknown>;
+  };
+};
+
+export type Visit = {
+  id: string;
+  tipo: Kind;
+  situacao: string;
+  roteiro: string;
   etapa: Step;
   idade: number | string | null;
   peso: number | string | null;
   esquema: string;
-  documentos: Record<keyof typeof documentLabels, string>;
+  documentos: Record<string, string>;
   prescricao: {
     prescritor: string;
     emissao: string;
@@ -43,17 +164,26 @@ export type Visit = Summary & {
   opcoes: {
     tipos: Kind[];
     esquemas: string[];
+    esquemas_por_percurso: Record<string, string[]>;
+    diagnostico?: Record<string, string[]>;
+    diagnostico_meta?: DiagnosisMeta;
+    perfil_revisao?: string;
+    concomitantes?: ConcomitantOptions;
     medicamentos: Record<string, string[]>;
     formas: string[];
   };
   campos: string[];
   acoes: Step[];
-  contexto_demo: { ator: string; unidade: string };
+  etapas: EtapaMeta[];
+  checklist: ChecklistItem[];
+  rotulos: Record<string, string>;
+  diagnostico: Partial<Diagnosis>;
+  concomitantes: Concomitants;
+  revisao_registro: number;
   revisao: { pendencias: string[]; limitacoes: string[] };
 };
+
 export const labels: Record<string, string> = {
-  tb: "TB ativa",
-  iltb: "ILTB",
   inicio: "Iniciando",
   curso: "Em curso",
   concluido: "Concluído",
@@ -64,14 +194,62 @@ export const labels: Record<string, string> = {
   pendente: "Pendente de avaliação",
   regular: "Regular",
   irregular: "Irregular",
-  abertura: "Início",
-  dados: "Dados mínimos",
-  documentos: "Documentos",
-  prescricao: "Prescrição",
-  revisao: "Revisão",
+  abertura: "Abertura",
 };
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 // Conserva a chave somente enquanto a resposta da gravação estiver incerta.
 let pending: { signature: string; key: string } | undefined;
+let refreshing: Promise<boolean> | undefined;
+
+export function clearPendingRequest() {
+  pending = undefined;
+}
+
+function readCookie(name: string): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  const match = document.cookie.split("; ").find((entry) => entry.startsWith(name + "="));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
+}
+
+function buildHeaders(path: string, method: string, hasBody: boolean): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  if (hasBody) {
+    headers["Content-Type"] = "application/json";
+    headers["Idempotency-Key"] = pending!.key;
+  }
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    const csrf =
+      path === "auth/refresh" || path === "auth/sair"
+        ? (readCookie("tb_csrf_refresh") ?? readCookie("tb_csrf_access"))
+        : readCookie("tb_csrf_access");
+    if (csrf) headers["X-CSRF-TOKEN"] = csrf;
+  }
+  return Object.keys(headers).length ? headers : undefined;
+}
+
+async function tryRefresh(): Promise<boolean> {
+  if (!refreshing) {
+    refreshing = (async () => {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const csrf = readCookie("tb_csrf_refresh");
+      if (csrf) headers["X-CSRF-TOKEN"] = csrf;
+      const response = await fetch("/api/auth/refresh", { method: "POST", headers, body: "{}" });
+      return response.ok;
+    })()
+      .catch(() => false)
+      .finally(() => {
+        refreshing = undefined;
+      });
+  }
+  return refreshing;
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -82,14 +260,27 @@ export async function api<T>(
   if (body && pending?.signature !== signature) {
     pending = { signature, key: crypto.randomUUID() };
   }
-  const r = await fetch("/api/" + path, {
+  const hasBody = Boolean(data);
+  let r = await fetch("/api/" + path, {
     method,
-    headers: data ? { "Content-Type": "application/json", "Idempotency-Key": pending!.key } : undefined,
+    headers: buildHeaders(path, method, hasBody),
     body,
   });
+  const canRefresh =
+    path !== "auth/refresh" &&
+    path !== "auth/sair" &&
+    path !== "auth/solicitacoes" &&
+    !(path === "auth/sessao" && method === "POST");
+  if (r.status === 401 && canRefresh && (await tryRefresh())) {
+    r = await fetch("/api/" + path, {
+      method,
+      headers: buildHeaders(path, method, hasBody),
+      body,
+    });
+  }
   if (!r.ok) {
     const message = await r.json().catch(() => ({}));
-    throw new Error(message.erro || "Falha na comunicação com o servidor.");
+    throw new ApiError(message.erro || "Falha na comunicação com o servidor.", r.status);
   }
   const result = await r.json();
   if (body) pending = undefined;
