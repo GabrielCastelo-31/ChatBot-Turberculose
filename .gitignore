@@ -613,3 +613,10 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+.agents/skills/fastapi
+.agents/skills/library-skills/.library-skills.json
+.agents/skills/library-skills/SKILL.md
+.agents/skills/tailwind-design-system/SKILL.md
+.agents/skills/tailwind-design-system/references/advanced-patterns.md
+.agents/skills/tailwind-design-system/references/details.md
+skills-lock.json
