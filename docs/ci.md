@@ -1,6 +1,6 @@
 # Integração contínua
 
-O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na `main` e acionamento manual no GitHub Actions. Não publica imagens nem executa deploy. Não exige credenciais de hospedagem ou acesso ao banco da aplicação.
+O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na `main` e acionamento manual no GitHub Actions. A opção manual `deploy_staging` fica desativada por padrão. Quando habilitada na `main`, a publicação e o [deploy de homologação](deploy-staging.md) ocorrem após a aprovação dos checks.
 
 | Check | Critério de aprovação |
 | --- | --- |
@@ -18,7 +18,7 @@ As actions `setup-python` e `setup-node` gerenciam os caches de downloads pip e 
 
 O frontend instala com `npm ci --prefer-offline --no-audit`; a auditoria é um passo explícito executado uma vez. O Dockerfile também desativa a auditoria automática durante o empacotamento.
 
-Buildx/Bake usa `source: .` para ler o checkout local e `compose.ci.yaml`, constrói os dois targets e carrega as imagens no daemon do mesmo runner. O cache de camadas usa `type=gha`, `mode=max` e scopes separados `tb-ci-backend` e `tb-ci-frontend`. Erros ao exportar o cache não invalidam um build bem-sucedido. As tags locais explícitas `tb-ci-backend:local` e `tb-ci-frontend:local` são usadas pelo Compose com `--no-build`, sem publicar imagens ou transferi-las entre jobs. O banco permanece exclusivo do projeto Compose de cada execução.
+Buildx/Bake usa `source: .` para ler o checkout local e `compose.ci.yaml`, constrói os dois targets e carrega as imagens no daemon do mesmo runner. O cache de camadas usa `type=gha`, `mode=max` e scopes separados `tb-ci-backend` e `tb-ci-frontend`. Erros ao exportar o cache não invalidam um build bem-sucedido. O Compose usa as tags locais `tb-ci-backend:local` e `tb-ci-frontend:local` com `--no-build`. A transferência das imagens para o job de publicação ocorre apenas no deploy manual. O banco permanece exclusivo do projeto Compose de cada execução.
 
 ## Reutilização e localização dos testes
 
@@ -28,7 +28,7 @@ O workflow define o passo de checkout com `&checkout` e o reutiliza com `*checko
 
 ## Escopo da cobertura
 
-A cobertura Python inclui linhas e ramos de `backend/domain.py`, `backend/application.py`, `backend/strategy.py`, `backend/rules.py`, `backend/diseases/tb.py`, `backend/access.py`, `backend/authx_adapter.py`, `backend/concomitants.py`, `backend/medicine_names.py`, `backend/cmed_curated.py` e `backend/cmed_parser.py` (mínimo de 85% em `pyproject.toml`). Os adaptadores PostgreSQL (`backend/repository.py`, `backend/access_repository.py`, `backend/cmed.py`, `backend/schema.py`) e a API (`backend/api.py`, `backend/access_api.py`) têm verificação de integração real em `backend/check_postgres.py`. O frontend exige 90% em linhas, ramos, funções e instruções de `src/types.ts` (cliente HTTP com CSRF e refresh transparente) e `src/navigation.ts` (navegação entre etapas e formatação legível de diffs/turnos). Esse limite é aplicado pelo Vitest no passo de testes do job Frontend.
+A cobertura Python inclui linhas e ramos de `backend/domain/` (`atendimento.py`, `strategy.py`, `rules.py`, `diseases/tb.py`, `access.py`, `concomitants.py`, `medicine_names.py`), `backend/application/atendimento.py`, `backend/adapters/auth/authx.py`, `backend/adapters/catalog/cmed_curated.py` e `backend/adapters/catalog/cmed_parser.py` (mínimo de 85% em `pyproject.toml`). Os adaptadores PostgreSQL (`backend/adapters/persistence/`, `backend/adapters/catalog/cmed_postgres.py`) e os routers FastAPI (`backend/main.py`, `backend/dependencies.py`, `backend/routers/`) têm verificação de integração real em `backend/check_postgres.py`. O frontend exige 90% em linhas, ramos, funções e instruções de `src/types.ts` (cliente HTTP com CSRF e refresh transparente) e `src/navigation.ts` (navegação entre etapas e formatação legível de diffs/turnos). Esse limite é aplicado pelo Vitest no passo de testes do job Frontend.
 
 Os testes verificam validação de entradas, transições e saltos do menu lateral, atualização parcial e trilha `antes → depois` em `PATCH` e correções confirmadas (US-004), bloqueio de troca de percurso após transcrição, diagnóstico e compatibilidade de esquema em TB/ILTB (US-006), parser CMED e normalização de radicais DCB/concomitantes (US-008), e ciclo de vida completo de contas profissionais, hash Argon2id, tokens JWT/CSRF AuthX, rotação de refresh com detecção de reuso, lockout, hierarquia de papéis, autoproteção e revogação (US-001/US-051). No frontend, verificam leituras, envio de `X-CSRF-TOKEN`, deduplicação de refresh em 401, erros, preservação e limpeza da chave de idempotência no logout, plano de navegação do menu lateral fixo e formatação legível de diffs. O teste PostgreSQL verifica migrações reversíveis, persistência, concorrência, idempotência, segurança HTTP/CSRF (403 sem `X-CSRF-TOKEN`, rotação e replay em `/api/auth/refresh`), busca CMED agrupada por produto e rollback de alterações inválidas.
 
@@ -133,8 +133,8 @@ Uma instalação Python em ambiente novo reutilizou os downloads do cache depois
 
 O serviço remoto de cache do GitHub e a comparação de duas execuções remotas ainda precisam ser validados após publicar esta revisão. Os testes locais demonstram o reaproveitamento dos downloads e das camadas, não a restauração/exportação pelos serviços do GitHub.
 
-## Relação com o futuro CD
+## Deploy de homologação
 
-O build de imagens pode ser executado no CI ou na etapa de entrega; não é um requisito de sintaxe do GitHub nem precisa ser duplicado nas duas etapas. Neste projeto, o job final é mantido porque verifica empacotamento, migrações e integração com PostgreSQL, além dos testes unitários. No futuro CD, a proposta é publicar as imagens aprovadas em um registry e implantar pelos mesmos digests, evitando reconstruí-las depois da validação. Atualmente as imagens só são carregadas no Docker temporário do runner e não ficam disponíveis para outro job ou workflow depois que ele termina. [Testar antes de publicar](https://docs.docker.com/build/ci/github-actions/test-before-push/).
+Em um deploy manual, o CI exporta as imagens verificadas pela integração. O job de publicação carrega esse artefato, envia as duas imagens ao GHCR e entrega seus digests ao job de deploy. A credencial SSH fica no ambiente `staging`, e o banco usado pela integração continua descartável. [Procedimento de hospedagem e ativação](deploy-staging.md).
 
 Na troca para as actions de setup, actionlint e a inspeção de diretórios/caches passaram. Os 47 testes Python foram repetidos fora de contêiner, em ambiente temporário Python 3.14; Ruff e `pip check` passaram. No frontend, ESLint, TypeScript e os seis testes passaram a partir da própria pasta frontend (Node 26 local; o CI continua configurado para Node 22). A execução remota das actions de setup e seus caches permanece pendente após publicação.

@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 from authx import AuthX, AuthXConfig, RequestToken
 from authx.exceptions import AuthXException, CSRFError
-from .access import (
+from ...domain.access import (
     ACCESS_TOKEN_AGE,
     REFRESH_TOKEN_AGE,
     AccessError,

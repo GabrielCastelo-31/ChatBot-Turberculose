@@ -10,7 +10,7 @@ from typing import Callable, Protocol
 from uuid import UUID, uuid4
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
-from .domain import ConflictError, InputError, text_value
+from .atendimento import ConflictError, InputError, text_value
 
 ACCESS_TOKEN_AGE = timedelta(minutes=15)
 REFRESH_TOKEN_AGE = timedelta(hours=8)

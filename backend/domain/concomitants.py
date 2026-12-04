@@ -1,7 +1,7 @@
 """Validação e interpretação local da posologia e aprazamento de concomitantes (CMED §6)."""
 from __future__ import annotations
 import re
-from .domain import InputError, text_value
+from .atendimento import InputError, text_value
 from .medicine_names import search_key
 
 EMPTY_CONCOMITANTS = {"estado": "nao_informado", "itens": []}

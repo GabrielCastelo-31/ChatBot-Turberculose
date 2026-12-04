@@ -4,9 +4,9 @@ import os
 from getpass import getpass
 from uuid import UUID
 from sqlalchemy import create_engine
-from .access import AccessError, AccessService
-from .access_repository import PostgresAccessRepository
-from .domain import ConflictError, InputError
+from ..adapters.persistence.access_repository import PostgresAccessRepository
+from ..domain.access import AccessError, AccessService
+from ..domain.atendimento import ConflictError, InputError
 
 
 def main():

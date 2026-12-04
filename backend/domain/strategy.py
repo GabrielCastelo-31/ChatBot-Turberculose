@@ -1,8 +1,8 @@
 """Motor de roteiros versionados: especificações imutáveis, State, Strategy e Factory."""
 from dataclasses import dataclass, field
 from typing import Protocol
+from .atendimento import InputError
 from .concomitants import CONCOMITANT_OPTIONS, normalize_concomitants
-from .domain import InputError
 from .rules import (
     Achado,
     GrupoDeRegras,

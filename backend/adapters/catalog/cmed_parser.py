@@ -5,8 +5,8 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from ...domain.medicine_names import principle_key, search_key
 from .cmed_curated import canonical_principle_key
-from .medicine_names import principle_key, search_key
 
 # Abreviação Anvisa -> (Forma expandida, Via inferida, Unidade posológica amigável)
 FORMS: dict[str, tuple[str, str, str]] = {

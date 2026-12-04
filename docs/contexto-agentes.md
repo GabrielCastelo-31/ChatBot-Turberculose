@@ -4,10 +4,16 @@ Referência consolidada das decisões arquiteturais, invariantes, armadilhas e m
 
 ## 1. Arquitetura hexagonal e módulo vertical TB/ILTB
 
+- **Estrutura de pastas hexagonal + FastAPI `APIRouter`:**
+  - `backend/main.py` + `backend/dependencies.py` + `backend/routers/{auth,admin,atendimentos,catalogo}.py`: adaptadores de entrada HTTP com `APIRouter` e dependências tipadas `Annotated[..., Depends(...)]`.
+  - `backend/cli/{manage_access,import_cmed}.py`: adaptadores de entrada CLI.
+  - `backend/domain/` (`atendimento.py`, `strategy.py`, `rules.py`, `concomitants.py`, `medicine_names.py`, `access.py`, `diseases/tb.py`): núcleo puro sem FastAPI/SQLAlchemy.
+  - `backend/application/atendimento.py`: fachada e portas de aplicação.
+  - `backend/adapters/` (`auth/authx.py`, `catalog/cmed_{curated,parser,postgres}.py`, `persistence/{schema,atendimento_repository,access_repository}.py`): adaptadores de saída.
 - **Roteiros versionados no banco (`roteiro_versao` + `roteiro_etapa`):** `tb-v1` permanece imutável (protegido por trigger `trg_roteiro_imutavel`) para atendimentos legados; a migração `0008` publica `tb-v2` com opções de diagnóstico, concomitantes (`1X_DIA` etc.) e rótulos clínicos em `definicao` (JSONB), eliminando hardcodes em Python e React.
-- **Módulo vertical de doença ([backend/diseases/tb.py](../backend/diseases/tb.py)):** isola `TuberculosisStrategy`, `RegraDiagnosticoTB`, `normalize_tb_diagnosis` e `tb_diagnosis_review_profile`, registrado em `ENGINES["tb"]` em [backend/strategy.py](../backend/strategy.py). Novas doenças declarativas usam `motor="declarativo-v1"`; doenças com regras determinísticas próprias ganham módulo em `backend/diseases/<codigo>.py`.
-- **Regras clínicas ([backend/rules.py](../backend/rules.py)):** árvore `Composite` recomputada a cada leitura; todos os achados carregam `spec.fonte_referencia` (zero strings hardcoded de requisito ou chaves mágicas no dicionário de estado).
-- **Navegação de etapas e auditoria US-004 ([backend/strategy.py](../backend/strategy.py), [backend/domain.py](../backend/domain.py), [backend/repository.py](../backend/repository.py)):**
+- **Módulo vertical de doença ([backend/domain/diseases/tb.py](../backend/domain/diseases/tb.py)):** isola `TuberculosisStrategy`, `RegraDiagnosticoTB`, `normalize_tb_diagnosis` e `tb_diagnosis_review_profile`, registrado em `ENGINES["tb"]` em [backend/domain/strategy.py](../backend/domain/strategy.py). Novas doenças declarativas usam `motor="declarativo-v1"`; doenças com regras determinísticas próprias ganham módulo em `backend/domain/diseases/<codigo>.py`.
+- **Regras clínicas ([backend/domain/rules.py](../backend/domain/rules.py)):** árvore `Composite` recomputada a cada leitura; todos os achados carregam `spec.fonte_referencia` (zero strings hardcoded de requisito ou chaves mágicas no dicionário de estado).
+- **Navegação de etapas e auditoria US-004 ([backend/domain/strategy.py](../backend/domain/strategy.py), [backend/domain/atendimento.py](../backend/domain/atendimento.py), [backend/adapters/persistence/atendimento_repository.py](../backend/adapters/persistence/atendimento_repository.py)):**
   - `PATCH /api/atendimentos/{id}` aceita avançar/saltar etapas (sempre restrito aos campos da etapa de origem) e registra diff estruturado (`compute_field_diff`) em `evento.alteracao` quando há mudança.
   - Voltar a etapas anteriores para editar respostas usa o fluxo confirmado `POST /api/atendimentos/{id}/correcoes` com proteção otimista por `revisao_registro` (`409` em conflito).
   - Histórico legível disponível de qualquer etapa em `GET /api/atendimentos/{id}/correcoes`.
@@ -15,7 +21,7 @@ Referência consolidada das decisões arquiteturais, invariantes, armadilhas e m
 
 ## 2. Autenticação (`AuthX` + `Argon2id` + CSRF + refresh rotation)
 
-Arquivos: [backend/authx_adapter.py](../backend/authx_adapter.py), [backend/access.py](../backend/access.py), [backend/access_repository.py](../backend/access_repository.py), [backend/access_api.py](../backend/access_api.py), [backend/api.py](../backend/api.py), [frontend/src/types.ts](../frontend/src/types.ts).
+Arquivos: [backend/adapters/auth/authx.py](../backend/adapters/auth/authx.py), [backend/domain/access.py](../backend/domain/access.py), [backend/adapters/persistence/access_repository.py](../backend/adapters/persistence/access_repository.py), [backend/routers/auth.py](../backend/routers/auth.py), [backend/routers/admin.py](../backend/routers/admin.py), [backend/main.py](../backend/main.py), [frontend/src/types.ts](../frontend/src/types.ts).
 
 - **Separação hexagonal:** `AccessService` depende apenas das portas `AccessRepository`, `PasswordHasher` (`Argon2PasswordHasher` via `pwdlib[argon2]`, com `BoundedSemaphore(4)` e `dummy_verify` contra timing attack) e `TokenProvider` (`AuthXTokenProvider`).
 - **Hash fora de lock/transação:** `login()` lê a credencial sem lock, verifica `Argon2id` fora de transação PostgreSQL e só abre transação `FOR UPDATE` curta para registrar falha/lockout ou emitir sessão.
@@ -32,13 +38,13 @@ Arquivos: [backend/authx_adapter.py](../backend/authx_adapter.py), [backend/acce
 
 ## 3. Catálogo de medicamentos 100% em PostgreSQL (base curada SADF + CMED)
 
-Arquivos: [backend/cmed_curated.py](../backend/cmed_curated.py), [backend/cmed_parser.py](../backend/cmed_parser.py), [backend/cmed.py](../backend/cmed.py), [backend/medicine_names.py](../backend/medicine_names.py), [backend/concomitants.py](../backend/concomitants.py), [0009_simplifica_catalogo_cmed.py](../backend/migrations/versions/0009_simplifica_catalogo_cmed.py).
+Arquivos: [backend/adapters/catalog/cmed_curated.py](../backend/adapters/catalog/cmed_curated.py), [backend/adapters/catalog/cmed_parser.py](../backend/adapters/catalog/cmed_parser.py), [backend/adapters/catalog/cmed_postgres.py](../backend/adapters/catalog/cmed_postgres.py), [backend/domain/medicine_names.py](../backend/domain/medicine_names.py), [backend/domain/concomitants.py](../backend/domain/concomitants.py), [0009_simplifica_catalogo_cmed.py](../backend/migrations/versions/0009_simplifica_catalogo_cmed.py).
 
 - **Regra rígida:** nenhum arquivo CSV ou JSON é lido em runtime pela API. Todos os dados vivem exclusivamente no PostgreSQL em **2 tabelas**:
   1. `catalogo_termo`: índice unificado de busca para `sigla`, `generico` e `comercial`, com `principio_ativo` limpo (sem sais/hidratações), `principio_busca` canônico e `origem` (`'curado'` vs `'cmed'`), indexado com `btree (text_pattern_ops)` e `GIN (gin_trgm_ops)`.
   2. `catalogo_apresentacao`: pares `(principio_busca, produto_busca, concentracao, unidade)` já deduplicados (eliminando repetição por tamanho de embalagem `X 14`/`X 30`/`X 60`).
 - **Base curada sempre presente:** a migração `0009` já popula `catalogo_termo` com as marcas comerciais, genéricos e 39 siglas clínicas da curadoria farmacêutica do SADF (`origem='curado'`).
-- **ETL CMED idempotente (`python -m backend.cmed <csv>` / `make seed-cmed`):** importa `materiais_extras/TA_PRECO_MEDICAMENTO.csv` como fallback (`origem='cmed'`) usando `ON CONFLICT ... WHERE catalogo_termo.origem != 'curado'`, garantindo que a CMED **nunca sobrescreve** entradas curadas.
+- **ETL CMED idempotente (`python -m backend.cli.import_cmed <csv>` / `make seed-cmed`):** importa `materiais_extras/TA_PRECO_MEDICAMENTO.csv` como fallback (`origem='cmed'`) usando `ON CONFLICT ... WHERE catalogo_termo.origem != 'curado'`, garantindo que a CMED **nunca sobrescreve** entradas curadas.
 - **Busca e resolução (`GET /api/catalogo/cmed?q=...`, a partir de 2 caracteres):**
   - Prioriza `origem='curado'` → match exato → prefixo → trigram (`pg_trgm`, a partir de 3 caracteres) → `sigla`/`generico`/`comercial` → `comercializado DESC` → `hospitalar ASC`.
   - Retorna `{sugestoes, apresentacoes, resolvido}`: para genérico/sigla agrega concentrações e unidades de todas as marcas (`nivel='generico'`); para comercial filtra por marca (`nivel='comercial'`) com fallback no princípio ativo.
@@ -63,7 +69,7 @@ Arquivos: [frontend/components.json](../frontend/components.json), [frontend/src
 
 1. **Migrações Alembic reversíveis:** [backend/check_postgres.py](../backend/check_postgres.py) valida `0004 → 0005 → head → 0004 → head` com um atendimento legado. Toda nova migração precisa manter `downgrade()` funcional quando não houver dados novos incompatíveis e recusar perda de dados clínicos reais caso existam.
 2. **Ruff isort:** configurado em `pyproject.toml` com **zero linhas vazias** entre grupos de imports. Rode `ruff check backend` sempre.
-3. **Runtimes local vs. Docker vs. CI:** `backend/Dockerfile` usa `python:3.12-slim` e `frontend/Dockerfile` usa `node:22-alpine`; `.github/workflows/ci.yml` executa Python 3.14 e Node 22. Sempre registre qual runtime foi usado na validação local.
+3. **Runtimes local vs. Docker vs. CI:** `backend/Dockerfile` usa `python:3.14-slim` e `frontend/Dockerfile` usa `node:22-alpine`; `.github/workflows/ci.yml` executa Python 3.14 e Node 22. Sempre registre qual runtime foi usado na validação local.
 4. **Stack descartável de CI:** ao alterar Docker, migrações, API ou persistência, rode `docker buildx bake -f compose.ci.yaml --load backend frontend`, suba `compose.ci.yaml` com projeto dedicado, execute `python -m backend.check_postgres` (e `--cmed /tmp/cmed.csv` quando tocar no catálogo) e **sempre** execute `down --volumes --remove-orphans` ao finalizar.
 5. **Escopo de cobertura:** `pyproject.toml` cobre 11 módulos Python (≥ 85% ramos, incluindo `authx_adapter`, `cmed_curated`, `cmed_parser` e `diseases.tb`); `frontend/vitest.config.ts` cobre `src/types.ts` e `src/navigation.ts` (≥ 90% em todas as métricas).
 6. **Limites clínicos pendentes (não inventar regras sem fonte aprovada):** validação clínica de esquema/dose (US-013/US-014), matriz de interações medicamentosas/alimentares (US-020/US-021), decisão de dispensação (US-034), consulta documental RAG (US-044–US-046, US-050), auditoria clínica completa (US-048) e painéis administrativos de acervo/roteiros (US-052/US-053).

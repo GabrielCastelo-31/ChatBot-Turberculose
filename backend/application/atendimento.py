@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Callable, Iterable, Protocol
 from uuid import UUID
-from .concomitants import EMPTY_CONCOMITANTS
-from .domain import (
+from ..domain.atendimento import (
     FIELD_KEYS,
     ConflictError,
     InputError,
@@ -13,7 +12,8 @@ from .domain import (
     normalize,
     text_value,
 )
-from .strategy import RoteiroSpec, RoteiroStrategy, build_strategy
+from ..domain.concomitants import EMPTY_CONCOMITANTS
+from ..domain.strategy import RoteiroSpec, RoteiroStrategy, build_strategy
 
 DEFAULT_DISEASE = "tb"
 

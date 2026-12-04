@@ -1,9 +1,7 @@
 from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from .access_repository import require_approved
-from .cmed import resolve_term
-from .domain import (
+from ...domain.atendimento import (
     MED_KEYS,
     ConflictError,
     InputError,
@@ -12,6 +10,9 @@ from .domain import (
     format_br_date,
     parse_br_date,
 )
+from ...domain.strategy import RoteiroSpec
+from ..catalog.cmed_postgres import resolve_term
+from .access_repository import require_approved
 from .schema import (
     atendimento,
     checklist,
@@ -23,7 +24,6 @@ from .schema import (
     roteiro_etapa,
     roteiro_versao,
 )
-from .strategy import RoteiroSpec
 
 
 class PostgresRoteiroCatalog:

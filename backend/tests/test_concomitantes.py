@@ -1,11 +1,19 @@
 """Testes unitários de curadoria SADF, parser CMED, normalização DCB, concomitantes e duplicidade."""
 import pytest
-from backend.cmed_curated import build_curated_terms, canonical_principle_key
-from backend.cmed_parser import clean, parse_presentation, presentation, read_csv
-from backend.concomitants import interpret, normalize_concomitants
-from backend.domain import InputError
-from backend.medicine_names import extract_principles, principle_key, search_key
-from backend.rules import RegraConcomitantes
+from backend.adapters.catalog.cmed_curated import (
+    build_curated_terms,
+    canonical_principle_key,
+)
+from backend.adapters.catalog.cmed_parser import (
+    clean,
+    parse_presentation,
+    presentation,
+    read_csv,
+)
+from backend.domain.atendimento import InputError
+from backend.domain.concomitants import interpret, normalize_concomitants
+from backend.domain.medicine_names import extract_principles, principle_key, search_key
+from backend.domain.rules import RegraConcomitantes
 
 
 def item(**changes):

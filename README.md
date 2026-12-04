@@ -10,23 +10,24 @@ flowchart TB
         UI["src/components/ui/ (shadcn base-nova)\nsrc/access.tsx + src/sidebar.tsx + src/main.tsx\nsrc/clinical-fields.tsx + src/fields.tsx + src/toast.tsx"] --> NAV["src/navigation.ts + src/types.ts"] --> NGINX["nginx.conf (/api/)"]
     end
 
-    subgraph HTTP["API (backend/)"]
-        API["api.py + access_api.py (FastAPI)\nauthx_adapter.py (AuthX JWT/CSRF)"]
+    subgraph HTTP["Entrada HTTP / CLI (backend/)"]
+        API["main.py + dependencies.py\nrouters/{auth,admin,atendimentos,catalogo}.py\ncli/{manage_access,import_cmed}.py"]
     end
 
     subgraph CORE["Núcleo Hexagonal (backend/)"]
-        APP["application.py\nAtendimento (Facade) + Portas"]
-        ACC["access.py\nAccessService (Domínio)"]
-        STRAT["strategy.py + diseases/tb.py\nStrategy, State, Factory e Módulo TB"]
-        DOM["domain.py + concomitants.py\nmedicine_names.py + cmed_curated.py + cmed_parser.py"]
-        RULES["rules.py\nComposite de regras"]
+        APP["application/atendimento.py\nAtendimento (Facade) + Portas"]
+        ACC["domain/access.py\nAccessService (Domínio)"]
+        STRAT["domain/strategy.py + domain/diseases/tb.py\nStrategy, State, Factory e Módulo TB"]
+        DOM["domain/{atendimento,concomitants,medicine_names}.py"]
+        RULES["domain/rules.py\nComposite de regras"]
         APP --> STRAT
         APP --> DOM
         STRAT --> RULES
     end
 
-    subgraph PERSIST["Persistência (backend/)"]
-        REPO["repository.py + access_repository.py + cmed.py"] --> SCHEMA["schema.py (SQLAlchemy Core)"]
+    subgraph PERSIST["Adaptadores de Saída (backend/adapters/)"]
+        AUTHX["auth/authx.py (AuthX JWT/CSRF)"]
+        REPO["persistence/{atendimento,access}_repository.py\ncatalog/cmed_{curated,parser,postgres}.py"] --> SCHEMA["persistence/schema.py (SQLAlchemy Core)"]
         MIG["migrations/ (Alembic)"] --> PG[("PostgreSQL + pg_trgm + pgvector")]
         REPO --> PG
     end
@@ -36,6 +37,7 @@ flowchart TB
     API --> ACC
     APP -.-> REPO
     ACC -.-> REPO
+    ACC -.-> AUTHX
 ```
 
 Detalhes do fluxo de gravação, do modelo de dados e das decisões arquiteturais estão em [docs/arquitetura.md](docs/arquitetura.md), [docs/der-atendimento.md](docs/der-atendimento.md) e [docs/adr/0004-roteiros-versionados-e-monolito-modular.md](docs/adr/0004-roteiros-versionados-e-monolito-modular.md).

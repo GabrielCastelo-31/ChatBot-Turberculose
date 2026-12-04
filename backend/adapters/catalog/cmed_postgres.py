@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Protocol
 from sqlalchemy import case, create_engine, func, select
 from sqlalchemy.dialects.postgresql import insert
+from ...domain.medicine_names import search_key
+from ..persistence.schema import catalogo_apresentacao, catalogo_termo
 from .cmed_curated import canonical_principle_key
 from .cmed_parser import read_csv
-from .medicine_names import search_key
-from .schema import catalogo_apresentacao, catalogo_termo
 
 LOGGER = logging.getLogger(__name__)
 

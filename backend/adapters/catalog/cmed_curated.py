@@ -5,7 +5,7 @@ tabela ``catalogo_termo`` (origem='curado') pela migração Alembic e mantidos
 exclusivamente no banco de dados.
 """
 from __future__ import annotations
-from .medicine_names import extract_principles, search_key
+from ...domain.medicine_names import extract_principles, search_key
 
 # Nome comercial (Brasil) -> princípio ativo limpo (curadoria farmacêutica do SADF).
 CURATED_BRANDS: dict[str, str] = {

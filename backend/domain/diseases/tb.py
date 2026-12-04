@@ -1,5 +1,5 @@
 """Módulo vertical de Tuberculose e ILTB (estratégia e regras clínicas determinísticas)."""
-from ..domain import InputError, text_value
+from ..atendimento import InputError, text_value
 from ..rules import Achado, GrupoDeRegras, RegraClinica
 from ..strategy import DeclarativeStrategy
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from .access import (
+from ...domain.access import (
     ADMIN_ROLES,
     CLINICAL_ROLES,
     PROFILE_COLUMNS,
@@ -13,7 +13,7 @@ from .access import (
     AccountCredentials,
     Professional,
 )
-from .domain import ConflictError, InputError
+from ...domain.atendimento import ConflictError, InputError
 from .schema import (
     atendimento,
     conta_profissional,
