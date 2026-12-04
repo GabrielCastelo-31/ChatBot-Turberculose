@@ -1,6 +1,7 @@
 from uuid import UUID, uuid4
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import insert
+from ...application.ports import Repository, RoteiroCatalog
 from ...domain.atendimento import (
     MED_KEYS,
     ConflictError,
@@ -11,7 +12,6 @@ from ...domain.atendimento import (
     parse_br_date,
 )
 from ...domain.strategy import RoteiroSpec
-from ..catalog.cmed_postgres import resolve_term
 from .access_repository import require_approved
 from .schema import (
     atendimento,
@@ -26,7 +26,7 @@ from .schema import (
 )
 
 
-class PostgresRoteiroCatalog:
+class PostgresRoteiroCatalog(RoteiroCatalog):
     """Adaptador PostgreSQL (SQLAlchemy Core) da porta RoteiroCatalog."""
 
     def __init__(self, engine):
@@ -40,6 +40,7 @@ class PostgresRoteiroCatalog:
                     roteiro_etapa.c.codigo,
                     roteiro_etapa.c.rotulo,
                     roteiro_etapa.c.descricao,
+                    roteiro_etapa.c.campos,
                     roteiro_etapa.c.permite_rag,
                 )
                 .where(roteiro_etapa.c.roteiro_versao_id == row["id"])
@@ -79,7 +80,7 @@ class PostgresRoteiroCatalog:
             return self._load_spec(conn, row)
 
 
-class PostgresRepository:
+class PostgresRepository(Repository):
     """Adaptador PostgreSQL (SQLAlchemy Core) da porta Repository.
 
     Usa chaves primárias numéricas (`bigint`) internamente e expõe apenas
@@ -156,6 +157,7 @@ class PostgresRepository:
             if request_id:
                 statement = statement.on_conflict_do_nothing(
                     index_elements=[v.unidade_id, v.criado_por, v.requisicao_criacao],
+                    index_where=v.requisicao_criacao.isnot(None),
                 )
             created_id = conn.scalar(statement.returning(v.id))
             if created_id is None:
@@ -179,18 +181,29 @@ class PostgresRepository:
 
     def list(self):
         v = self.visit.c
+        re = roteiro_etapa.c
         with self.engine.begin() as conn:
             self._check_actor(conn)
             rows = conn.execute(
-                select(v.codigo_publico, v.tipo, v.situacao, v.etapa, roteiro_versao.c.definicao)
+                select(
+                    v.codigo_publico,
+                    v.tipo,
+                    v.situacao,
+                    v.etapa,
+                    roteiro_versao.c.definicao,
+                    re.rotulo.label("rotulo_etapa"),
+                )
                 .join(roteiro_versao, roteiro_versao.c.id == v.roteiro_versao_id)
+                .join(
+                    roteiro_etapa,
+                    and_(re.roteiro_versao_id == v.roteiro_versao_id, re.codigo == v.etapa),
+                )
                 .where(v.unidade_id == self.actor.unidade_id)
                 .order_by(v.criado_em.desc(), v.id)
             ).mappings()
             result = []
             for row in rows:
                 definicao = row["definicao"]
-                step_labels = {item["codigo"]: item["rotulo"] for item in definicao.get("etapas", [])}
                 result.append(
                     {
                         "id": row["codigo_publico"].hex,
@@ -198,7 +211,7 @@ class PostgresRepository:
                         "situacao": row["situacao"],
                         "etapa": row["etapa"],
                         "rotulo_percurso": definicao.get("rotulos_percursos", {}).get(row["tipo"], row["tipo"]),
-                        "rotulo_etapa": step_labels.get(row["etapa"], row["etapa"]),
+                        "rotulo_etapa": row["rotulo_etapa"],
                     }
                 )
             return result
@@ -217,6 +230,8 @@ class PostgresRepository:
         visit_db_id = visit["id"]
         record = dict(visit)
         record["id"] = visit["codigo_publico"].hex
+        if record["peso"] is not None:
+            record["peso"] = float(record["peso"])
         for internal in (
             "criado_em", "codigo_publico", "roteiro_versao_id", "unidade_id", "criado_por",
             "requisicao_criacao", "assinatura_criacao", "estado_concomitantes",
@@ -290,8 +305,6 @@ class PostgresRepository:
                         raise ConflictError("A chave de reenvio já foi usada para outra alteração.")
                     return before
             after = apply(before)
-            if before["concomitantes"] != after["concomitantes"]:
-                self._concomitants(conn, visit_db_id, before["concomitantes"], after["concomitantes"])
             fields = compute_field_diff(before, after)
             if correction and not fields:
                 return before
@@ -310,28 +323,19 @@ class PostgresRepository:
                     )
             if before["prescricao"] != after["prescricao"]:
                 self._prescription(conn, visit_db_id, before, after["prescricao"])
+            if before["concomitantes"] != after["concomitantes"]:
+                self._concomitants(conn, visit_db_id, after["concomitantes"])
             self._event(conn, visit_db_id, kind, request_id, changes)
             return after
 
-    def _concomitants(self, conn, visit_db_id, before, after):
-        rows = []
-        for i, item in enumerate(after["itens"], 1):
-            resolved = resolve_term(conn, item["entrada_original"]) if item["categoria"] == "medicamento" else None
-            item["catalogo"] = (
-                {
-                    "termo": resolved["termo"],
-                    "tipo_termo": resolved["tipo_termo"],
-                    "principio_ativo": resolved["principio_ativo"],
-                    "origem": resolved["origem"],
-                }
-                if resolved
-                else None
-            )
-            rows.append(dict(atendimento_id=visit_db_id, posicao=i, registro=dict(item)))
-        if before != after:
-            conn.execute(concomitante.delete().where(concomitante.c.atendimento_id == visit_db_id))
-            if rows:
-                conn.execute(concomitante.insert(), rows)
+    def _concomitants(self, conn, visit_db_id, after):
+        rows = [
+            dict(atendimento_id=visit_db_id, posicao=i, registro=dict(item))
+            for i, item in enumerate(after["itens"], 1)
+        ]
+        conn.execute(concomitante.delete().where(concomitante.c.atendimento_id == visit_db_id))
+        if rows:
+            conn.execute(concomitante.insert(), rows)
 
     def _prescription(self, conn, visit_db_id: int, before, prescription):
         values = prescription.copy()

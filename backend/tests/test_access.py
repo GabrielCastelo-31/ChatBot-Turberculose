@@ -10,14 +10,16 @@ from backend.adapters.auth.authx import (
     REFRESH_CSRF_COOKIE_NAME,
     AuthXTokenProvider,
     jwt_secret_from_env,
+    privacy_policy_from_env,
 )
+from backend.adapters.auth.password import Argon2PasswordHasher
+from backend.application.access import AccessService
+from backend.application.ports import AccessRepository, PasswordHasher
 from backend.domain.access import (
     ADMIN_ROLES,
     CLINICAL_ROLES,
     AccessError,
-    AccessService,
     AccountCredentials,
-    Argon2PasswordHasher,
     PrivacyPolicy,
     Professional,
     login_key,
@@ -28,7 +30,7 @@ from backend.domain.atendimento import ConflictError, InputError
 TEST_SECRET = "test-only-jwt-secret-key-with-at-least-32-bytes"
 
 
-class FastHasher:
+class FastHasher(PasswordHasher):
     def hash(self, password: str) -> str:
         return f"fast:{password}"
 
@@ -39,7 +41,7 @@ class FastHasher:
         self.dummy_calls = getattr(self, "dummy_calls", 0) + 1
 
 
-class MemoryAccessRepository:
+class MemoryAccessRepository(AccessRepository):
     def __init__(self):
         self.units: dict[str, str] = {}
         self.accounts: dict[UUID, dict] = {}
@@ -219,12 +221,12 @@ def env():
 
 def test_privacy_policy_and_jwt_secret_configuration(monkeypatch):
     monkeypatch.delenv("TB_POLITICA_PRIVACIDADE", raising=False)
-    assert PrivacyPolicy.configured() is None
+    assert privacy_policy_from_env() is None
     monkeypatch.setenv("TB_POLITICA_PRIVACIDADE", '{"versao":"v1","aviso":"Texto","canal":"dpo@x"}')
-    assert PrivacyPolicy.configured() == PrivacyPolicy("v1", "Texto", "dpo@x")
+    assert privacy_policy_from_env() == PrivacyPolicy("v1", "Texto", "dpo@x")
     monkeypatch.setenv("TB_POLITICA_PRIVACIDADE", '{"versao":" ","aviso":"Texto","canal":"dpo@x"}')
     with pytest.raises(ValueError, match="incompleta"):
-        PrivacyPolicy.configured()
+        privacy_policy_from_env()
 
     monkeypatch.delenv("TB_JWT_SECRET", raising=False)
     with pytest.raises(ValueError, match="32 bytes"):

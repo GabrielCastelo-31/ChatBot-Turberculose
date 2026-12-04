@@ -1,6 +1,7 @@
 """Regras clínicas e documentais componíveis (padrão Composite), sem acoplamento a doença específica."""
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Literal
 from .medicine_names import extract_principles
 
 MED_REQUIRED_FIELDS = (
@@ -21,11 +22,12 @@ class Achado:
     fonte: str = ""
 
 
-class RegraClinica(Protocol):
+class RegraClinica(ABC):
+    @abstractmethod
     def avaliar(self, record: dict) -> list[Achado]: ...
 
 
-class GrupoDeRegras:
+class GrupoDeRegras(RegraClinica):
     """Composite que agrega regras folha ou subgrupos sob a mesma interface."""
 
     def __init__(self, regras: list[RegraClinica] | tuple[RegraClinica, ...]):
@@ -38,7 +40,7 @@ class GrupoDeRegras:
         return achados
 
 
-class RegraLimitacoesConfiguradas:
+class RegraLimitacoesConfiguradas(RegraClinica):
     """Emite as limitações declaradas na versão do roteiro (vindo do PostgreSQL)."""
 
     def __init__(self, limitacoes: tuple[str, ...], fonte: str = ""):
@@ -57,7 +59,7 @@ class RegraLimitacoesConfiguradas:
         ]
 
 
-class RegraDadosAntropometricos:
+class RegraDadosAntropometricos(RegraClinica):
     def __init__(self, fonte: str = ""):
         self.fonte = fonte
 
@@ -74,7 +76,7 @@ class RegraDadosAntropometricos:
         return []
 
 
-class RegraChecklistDocumentos:
+class RegraChecklistDocumentos(RegraClinica):
     def __init__(self, itens: tuple[tuple[str, str], ...]):
         self.itens = itens
 
@@ -93,7 +95,7 @@ class RegraChecklistDocumentos:
         return achados
 
 
-class RegraCabecalhoPrescricao:
+class RegraCabecalhoPrescricao(RegraClinica):
     def __init__(self, vias_minimas: int = 2):
         self.vias_minimas = vias_minimas
 
@@ -127,7 +129,7 @@ class RegraCabecalhoPrescricao:
         return achados
 
 
-class RegraItensMedicamentos:
+class RegraItensMedicamentos(RegraClinica):
     def avaliar(self, record: dict) -> list[Achado]:
         achados: list[Achado] = []
         for i, med in enumerate(record["prescricao"]["medicamentos"], 1):
@@ -160,7 +162,7 @@ class RegraItensMedicamentos:
         return achados
 
 
-class RegraValidadePrescricao:
+class RegraValidadePrescricao(RegraClinica):
     def __init__(self, prescricao_doc_key: str = "prescricao", fonte: str = ""):
         self.prescricao_doc_key = prescricao_doc_key
         self.fonte = fonte
@@ -199,7 +201,7 @@ class RegraValidadePrescricao:
         return []
 
 
-class RegraConcomitantes:
+class RegraConcomitantes(RegraClinica):
     """Revisa preenchimento, identificação por princípio ativo e duplicidades (US-008)."""
 
     def __init__(self, fonte: str = ""):
@@ -238,11 +240,8 @@ class RegraConcomitantes:
             if item["categoria"] == "medicamento":
                 catalog = item.get("catalogo") or {}
                 principio_ativo = catalog.get("principio_ativo", "")
-                substances = catalog.get("substancias", [])
                 if principio_ativo:
                     principles = sorted(extract_principles(principio_ativo))
-                elif substances:
-                    principles = sorted({s["principio"] for s in substances if s.get("principio")})
                 else:
                     findings.append(
                         Achado(
@@ -265,7 +264,7 @@ class RegraConcomitantes:
                         )
                     else:
                         seen[principle] = label.lower()
-                if not item.get("concentracao") and not (item.get("catalogo") or {}).get("concentracao"):
+                if not item.get("concentracao"):
                     findings.append(
                         Achado(
                             "CONC-CONCENTRACAO",

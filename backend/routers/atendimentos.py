@@ -1,5 +1,5 @@
 """Rotas HTTP de atendimentos farmacêuticos e correções auditadas."""
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 from fastapi import APIRouter, Header
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,15 +39,6 @@ class Prescription(Model):
     validade_profissional: Literal["pendente", "regular", "irregular"] = "pendente"
 
 
-class Diagnosis(Model):
-    forma: str = ""
-    gravidade: str = ""
-    sensibilidade: str = ""
-    fase: str = ""
-    localizacoes: list[str] = Field(default_factory=list, max_length=7)
-    outra_localizacao: str = ""
-
-
 class Concomitant(Model):
     categoria: Literal["medicamento", "alimento", "produto_saude"]
     entrada_original: str = Field(max_length=200)
@@ -73,7 +64,7 @@ class Answers(Model):
     peso: float | str | None = None
     documentos: dict[str, Literal["presente", "ausente", "incompleto", "nao_informado"]] | None = None
     prescricao: Prescription | None = None
-    diagnostico: Diagnosis | None = None
+    diagnostico: dict[str, Any] | None = None
     concomitantes: Concomitants | None = None
 
 
@@ -100,10 +91,29 @@ class ListItem(Summary):
     rotulo_etapa: str
 
 
+class StageMeta(Model):
+    codigo: str
+    rotulo: str
+    descricao: str
+    campos: list[str]
+    permite_rag: bool
+
+
+class StageContext(Model):
+    etapa: str
+    etapa_atual: StageMeta
+    proxima_etapa: str | None
+    campos: list[str]
+    acoes: list[str]
+    opcoes: dict[str, Any]
+
+
 class Detail(Summary):
     roteiro: str
     esquema: str
     etapa: str
+    etapa_atual: StageMeta
+    proxima_etapa: str | None
     idade: int | None
     peso: float | None
     documentos: dict[str, str]
@@ -111,14 +121,11 @@ class Detail(Summary):
     transcrita: bool
     revisao: dict[str, list[str]]
     revisao_registro: int
-    diagnostico: dict
-    concomitantes: dict
+    diagnostico: dict[str, Any]
+    concomitantes: dict[str, Any]
     campos: list[str]
     acoes: list[str]
-    opcoes: dict
-    etapas: list[dict]
-    checklist: list[dict]
-    rotulos: dict[str, str]
+    opcoes: dict[str, Any]
 
 
 @router.get("", response_model=list[ListItem])
@@ -139,6 +146,11 @@ def create(
 @router.get("/{key}", response_model=Detail)
 def get(key: str, service: CareServiceDep):
     return service.get(key)
+
+
+@router.get("/{key}/etapas/{step}", response_model=StageContext)
+def stage_context(key: str, step: str, service: CareServiceDep):
+    return service.stage_context(key, step)
 
 
 @router.patch("/{key}", response_model=Detail)

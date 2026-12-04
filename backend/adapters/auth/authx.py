@@ -1,15 +1,19 @@
 """Adaptador AuthX da porta TokenProvider (JWT em cookies HttpOnly + CSRF double-submit)."""
 from __future__ import annotations
+import json
 import os
+from dataclasses import asdict
 from datetime import UTC, timedelta
 from typing import Literal
 from uuid import UUID
 from authx import AuthX, AuthXConfig, RequestToken
 from authx.exceptions import AuthXException, CSRFError
+from ...application.ports import TokenProvider
 from ...domain.access import (
     ACCESS_TOKEN_AGE,
     REFRESH_TOKEN_AGE,
     AccessError,
+    PrivacyPolicy,
     SessionTokens,
     TokenClaims,
 )
@@ -29,7 +33,18 @@ def jwt_secret_from_env() -> str:
     return secret
 
 
-class AuthXTokenProvider:
+def privacy_policy_from_env() -> PrivacyPolicy | None:
+    raw = os.getenv("TB_POLITICA_PRIVACIDADE")
+    if not raw:
+        return None
+    values = json.loads(raw)
+    policy = PrivacyPolicy(**values)
+    if not all(isinstance(value, str) and value.strip() for value in asdict(policy).values()):
+        raise ValueError("Política de privacidade incompleta")
+    return policy
+
+
+class AuthXTokenProvider(TokenProvider):
     """Implementa TokenProvider encapsulando AuthX fora do domínio puro (ADR-0001)."""
 
     def __init__(

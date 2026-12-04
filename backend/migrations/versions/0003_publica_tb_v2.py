@@ -1,10 +1,10 @@
-"""Publica o roteiro tb-v2 com metadados de diagnóstico e concomitantes, mantendo tb-v1 imutável."""
+"""Publica o roteiro tb-v2 (diagnóstico e concomitantes), arquivando tb-v1 de forma imutável."""
 import json
 from alembic import op
 from sqlalchemy import text
 
-revision = "0008"
-down_revision = "0007"
+revision = "0003"
+down_revision = "0002"
 
 NEW_STEPS = {
     "diagnostico": {
@@ -112,10 +112,18 @@ def upgrade():
         SELECT id, doenca_id, definicao, fonte_referencia FROM roteiro_versao
         WHERE codigo = 'tb-v1' AND status = 'publicado' FOR UPDATE
     """)).mappings().one()
-    definition = dict(row["definicao"])
-    definition["etapas"] = [
+    base_steps = [
+        dict(step)
+        for step in conn.execute(text("""
+            SELECT codigo, rotulo, descricao, campos, permite_rag
+            FROM roteiro_etapa
+            WHERE roteiro_versao_id = :id
+            ORDER BY ordem
+        """), {"id": row["id"]}).mappings()
+    ]
+    v2_steps = [
         step
-        for base in definition["etapas"]
+        for base in base_steps
         for step in (
             [NEW_STEPS["concomitantes"], base]
             if base["codigo"] == "revisao"
@@ -124,81 +132,69 @@ def upgrade():
             else [base]
         )
     ]
-    definition["diagnostico"] = DIAGNOSIS_DEFINITION
-    definition["concomitantes"] = CONCOMITANT_DEFINITION
-    definition["rotulos"] = {**definition.get("rotulos", {}), **V2_LABELS}
-    definition["limitacoes_padrao"] = [
-        "Adequação do esquema, dose e interações ainda exigem avaliação profissional.",
-        "Prazo de validade da receita depende das diretrizes aplicáveis e da revisão profissional.",
-    ]
+    definition = {
+        **dict(row["definicao"]),
+        "diagnostico": DIAGNOSIS_DEFINITION,
+        "concomitantes": CONCOMITANT_DEFINITION,
+        "rotulos": {**row["definicao"].get("rotulos", {}), **V2_LABELS},
+        "limitacoes_padrao": [
+            "Adequação do esquema, dose e interações ainda exigem avaliação profissional.",
+            "Prazo de validade da receita depende das diretrizes aplicáveis e da revisão profissional.",
+        ],
+    }
+
     conn.execute(text("UPDATE roteiro_versao SET status = 'arquivado' WHERE id = :old"), {"old": row["id"]})
     new_id = conn.scalar(text("""
         INSERT INTO roteiro_versao
             (codigo, doenca_id, versao, motor, status, definicao, fonte_referencia, vigente_desde)
-        VALUES ('tb-v2', :doenca_id, 2, 'tb', 'publicado', CAST(:definicao AS jsonb), :fonte, now())
+        VALUES ('tb-v2', :doenca_id, 2, 'tb', 'rascunho', CAST(:definicao AS jsonb), :fonte, now())
         RETURNING id
     """), {
         "doenca_id": row["doenca_id"],
         "fonte": row["fonte_referencia"],
         "definicao": json.dumps(definition, ensure_ascii=False),
     })
-    conn.execute(text("""
-        INSERT INTO roteiro_etapa (roteiro_versao_id, codigo, rotulo, descricao, ordem, permite_rag)
-        VALUES (:id, :codigo, :rotulo, :descricao, :ordem, :permite_rag)
-    """), [{**step, "id": new_id, "ordem": i} for i, step in enumerate(definition["etapas"], 1)])
-
-    # Uma versão arquivada continua sendo usada por atendimentos anteriores.
-    op.execute("""
-        CREATE OR REPLACE FUNCTION impedir_alteracao_roteiro_publicado()
-        RETURNS trigger AS $$
-        BEGIN
-            IF OLD.status IN ('publicado', 'arquivado') THEN
-                IF TG_OP = 'DELETE' THEN
-                    RAISE EXCEPTION 'Roteiro publicado ou arquivado não pode ser removido.';
-                END IF;
-                IF (to_jsonb(OLD) - 'status') IS DISTINCT FROM (to_jsonb(NEW) - 'status')
-                    OR (OLD.status = 'arquivado' AND NEW.status <> 'arquivado')
-                    OR NEW.status = 'rascunho' THEN
-                    RAISE EXCEPTION 'Roteiro publicado ou arquivado é imutável; crie uma nova versão.';
-                END IF;
-            END IF;
-            IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
-            RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql;
-    """)
+    for ordem, step in enumerate(v2_steps, start=1):
+        conn.execute(
+            text("""
+                INSERT INTO roteiro_etapa (roteiro_versao_id, codigo, rotulo, descricao, campos, ordem, permite_rag)
+                VALUES (:id, :codigo, :rotulo, :descricao, CAST(:campos AS jsonb), :ordem, :permite_rag)
+            """),
+            {
+                "id": new_id,
+                "codigo": step["codigo"],
+                "rotulo": step["rotulo"],
+                "descricao": step["descricao"],
+                "campos": json.dumps(step["campos"], ensure_ascii=False),
+                "ordem": ordem,
+                "permite_rag": step["permite_rag"],
+            },
+        )
+    conn.execute(text("UPDATE roteiro_versao SET status = 'publicado' WHERE id = :id"), {"id": new_id})
 
 
 def downgrade():
     op.execute("""
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM atendimento a JOIN roteiro_versao r ON a.roteiro_versao_id = r.id
-                       WHERE r.codigo = 'tb-v2') THEN
+            IF EXISTS (
+                SELECT 1 FROM atendimento a
+                JOIN roteiro_versao r ON a.roteiro_versao_id = r.id
+                WHERE r.codigo = 'tb-v2'
+            ) THEN
                 RAISE EXCEPTION 'Há atendimentos em tb-v2. Restaure uma cópia pré-migração.';
             END IF;
         END $$;
-        CREATE OR REPLACE FUNCTION impedir_alteracao_roteiro_publicado()
-        RETURNS trigger AS $$
-        BEGIN
-            IF TG_OP = 'DELETE' THEN
-                IF OLD.status = 'publicado' THEN
-                    RAISE EXCEPTION 'Roteiro publicado não pode ser removido.';
-                END IF;
-                RETURN OLD;
-            END IF;
-            IF OLD.status = 'publicado' AND (
-                NEW.codigo IS DISTINCT FROM OLD.codigo OR NEW.definicao IS DISTINCT FROM OLD.definicao
-                OR NEW.motor IS DISTINCT FROM OLD.motor OR NEW.doenca_id IS DISTINCT FROM OLD.doenca_id
-                OR NEW.versao IS DISTINCT FROM OLD.versao
-            ) THEN
-                RAISE EXCEPTION 'Roteiro publicado é imutável; crie uma nova versão.';
-            END IF;
-            RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql;
-        UPDATE roteiro_versao SET status = 'arquivado' WHERE codigo = 'tb-v2';
-        DELETE FROM roteiro_etapa WHERE roteiro_versao_id = (SELECT id FROM roteiro_versao WHERE codigo = 'tb-v2');
-        DELETE FROM roteiro_versao WHERE codigo = 'tb-v2';
-        UPDATE roteiro_versao SET status = 'publicado' WHERE codigo = 'tb-v1';
     """)
+    op.execute("ALTER TABLE roteiro_etapa DISABLE TRIGGER trg_roteiro_etapa_imutavel")
+    op.execute("ALTER TABLE roteiro_versao DISABLE TRIGGER trg_roteiro_imutavel")
+    try:
+        op.execute("""
+            DELETE FROM roteiro_etapa
+            WHERE roteiro_versao_id = (SELECT id FROM roteiro_versao WHERE codigo = 'tb-v2');
+            DELETE FROM roteiro_versao WHERE codigo = 'tb-v2';
+            UPDATE roteiro_versao SET status = 'publicado' WHERE codigo = 'tb-v1';
+        """)
+    finally:
+        op.execute("ALTER TABLE roteiro_versao ENABLE TRIGGER trg_roteiro_imutavel")
+        op.execute("ALTER TABLE roteiro_etapa ENABLE TRIGGER trg_roteiro_etapa_imutavel")

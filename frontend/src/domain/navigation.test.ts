@@ -36,6 +36,8 @@ function makeVisit(overrides: Partial<Visit> = {}): Visit {
     situacao: "inicio",
     roteiro: "tb-v2",
     etapa: "prescricao",
+    etapa_atual: { codigo: "prescricao", rotulo: "Prescrição", descricao: "", campos: ["prescricao"], permite_rag: true },
+    proxima_etapa: "concomitantes",
     idade: 34,
     peso: 68,
     esquema: "RHZE",
@@ -69,15 +71,13 @@ function makeVisit(overrides: Partial<Visit> = {}): Visit {
       },
       medicamentos: {},
       formas: [],
+      checklist: [
+        { codigo: "foto", rotulo: "Documento com foto" },
+        { codigo: "sus", rotulo: "Cartão do SUS" },
+      ],
     },
     campos: ["prescricao"],
-    acoes: STEPS,
-    etapas: [],
-    checklist: [
-      { codigo: "foto", rotulo: "Documento com foto" },
-      { codigo: "sus", rotulo: "Cartão do SUS" },
-    ],
-    rotulos: LABELS,
+    acoes: ["prescricao", "concomitantes", "revisao"],
     diagnostico: { forma: "extrapulmonar", localizacoes: ["pleural"], gravidade: "grave", sensibilidade: "sensivel" },
     concomitantes: {
       estado: "em_uso",
@@ -260,6 +260,17 @@ describe("formatação legível de diffs e resumos", () => {
       summarizeStepAnswer(etapa("diagnostico", ["diagnostico"]), makeVisit({ diagnostico: {} }), LABELS),
     ).toBe("Diagnóstico e fase não informados");
     expect(summarizeStepAnswer(etapa("documentos", ["documentos"]), visit, {})).toContain("Documento com foto: presente");
+    expect(
+      summarizeStepAnswer(
+        etapa("documentos", ["documentos"]),
+        makeVisit({ opcoes: {} }),
+        {},
+        [{ codigo: "foto", rotulo: "Doc Foto" }],
+      ),
+    ).toContain("Doc Foto: presente");
+    expect(summarizeStepAnswer(etapa("documentos", ["documentos"]), makeVisit({ opcoes: {} }), {})).toBe(
+      "Etapa registrada",
+    );
     expect(summarizeStepAnswer(etapa("prescricao", ["prescricao"]), visit, LABELS)).toBe("1 medicamento(s) registrado(s)");
     expect(summarizeStepAnswer(etapa("concomitantes", ["concomitantes"]), visit, LABELS)).toBe("1 item(ns) em uso");
     expect(

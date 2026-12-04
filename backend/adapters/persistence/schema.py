@@ -6,12 +6,13 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
-    Double,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
     MetaData,
+    Numeric,
     PrimaryKeyConstraint,
     String,
     Table,
@@ -68,11 +69,13 @@ roteiro_etapa = Table(
     Column("codigo", Text, nullable=False),
     Column("rotulo", Text, nullable=False),
     Column("descricao", Text, nullable=False, server_default=text("''")),
+    Column("campos", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("ordem", Integer, nullable=False),
     Column("permite_rag", Boolean, nullable=False, server_default=text("false")),
     UniqueConstraint("roteiro_versao_id", "codigo", name="uq_roteiro_etapa_codigo"),
     UniqueConstraint("roteiro_versao_id", "ordem", name="uq_roteiro_etapa_ordem"),
     CheckConstraint("ordem >= 1", name="ck_roteiro_etapa_ordem"),
+    CheckConstraint("jsonb_typeof(campos) = 'array'", name="ck_roteiro_etapa_campos_array"),
 )
 
 atendimento = Table(
@@ -89,18 +92,35 @@ atendimento = Table(
     Column("revisao_registro", Integer, nullable=False, server_default=text("0")),
     Column("diagnostico", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("estado_concomitantes", Text, nullable=False, server_default=text("'nao_informado'")),
-    CheckConstraint("estado_concomitantes IN ('nao_informado', 'nao_usa', 'em_uso')"),
-    Index("atendimento_unidade_criado", "unidade_id", "criado_em"),
-    Index("atendimento_requisicao_criacao", "unidade_id", "criado_por", "requisicao_criacao", unique=True),
     Column("tipo", Text, nullable=False),
     Column("situacao", Text, nullable=False),
     Column("esquema", String(120), nullable=False),
     Column("etapa", Text, nullable=False),
     Column("idade", Integer),
-    Column("peso", Double),
+    Column("peso", Numeric(5, 2)),
+    ForeignKeyConstraint(
+        ["roteiro_versao_id", "etapa"],
+        ["roteiro_etapa.roteiro_versao_id", "roteiro_etapa.codigo"],
+        name="fk_atendimento_roteiro_etapa",
+    ),
+    CheckConstraint(
+        "estado_concomitantes IN ('nao_informado', 'nao_usa', 'em_uso')",
+        name="atendimento_estado_concomitantes_check",
+    ),
     CheckConstraint("situacao IN ('inicio','curso','concluido')", name="atendimento_situacao_check"),
     CheckConstraint("idade BETWEEN 0 AND 120", name="atendimento_idade_check"),
     CheckConstraint("peso BETWEEN 0.5 AND 500", name="atendimento_peso_check"),
+    Index("atendimento_unidade_criado", "unidade_id", "criado_em"),
+    Index("atendimento_roteiro_versao_idx", "roteiro_versao_id"),
+    Index("atendimento_criado_por_idx", "criado_por"),
+    Index(
+        "atendimento_requisicao_criacao",
+        "unidade_id",
+        "criado_por",
+        "requisicao_criacao",
+        unique=True,
+        postgresql_where=text("requisicao_criacao IS NOT NULL"),
+    ),
 )
 
 checklist = Table(
@@ -170,6 +190,8 @@ evento = Table(
     Column("unidade_id", Text, ForeignKey("unidade.codigo")),
     Column("alteracao", JSONB),
     Column("assinatura", Text),
+    Index("evento_atendimento_id_idx", "atendimento_id", text("id DESC")),
+    Index("evento_conta_idx", "conta_id"),
     Index(
         "evento_requisicao",
         "atendimento_id",
@@ -185,7 +207,7 @@ unidade = Table(
     metadata,
     Column("codigo", Text, primary_key=True),
     Column("nome", Text, nullable=False),
-    CheckConstraint("codigo ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"),
+    CheckConstraint("codigo ~ '^[a-z0-9]+(-[a-z0-9]+)*$'", name="unidade_codigo_check"),
 )
 
 conta_profissional = Table(
@@ -201,8 +223,11 @@ conta_profissional = Table(
     Column("falhas", Integer, nullable=False, server_default=text("0")),
     Column("bloqueado_ate", DateTime(timezone=True)),
     Column("criado_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
-    CheckConstraint("papel IN ('farmaceutico', 'admin', 'admin_mestre')"),
-    CheckConstraint("estado IN ('pendente', 'aprovada', 'rejeitada', 'revogada')"),
+    CheckConstraint("papel IN ('farmaceutico', 'admin', 'admin_mestre')", name="conta_profissional_papel_check"),
+    CheckConstraint(
+        "estado IN ('pendente', 'aprovada', 'rejeitada', 'revogada')",
+        name="conta_profissional_estado_check",
+    ),
     Index("conta_unidade_estado", "unidade_id", "estado"),
 )
 
@@ -242,8 +267,8 @@ catalogo_termo = Table(
     Column("origem", Text, nullable=False),
     Column("comercializado", Boolean, nullable=False, server_default=text("true")),
     Column("hospitalar", Boolean, nullable=False, server_default=text("false")),
-    CheckConstraint("tipo_termo IN ('sigla', 'generico', 'comercial')"),
-    CheckConstraint("origem IN ('curado', 'cmed')"),
+    CheckConstraint("tipo_termo IN ('sigla', 'generico', 'comercial')", name="catalogo_termo_tipo_termo_check"),
+    CheckConstraint("origem IN ('curado', 'cmed')", name="catalogo_termo_origem_check"),
     Index("catalogo_termo_unico", "termo_busca", "tipo_termo", unique=True),
     Index("catalogo_termo_prefixo", "termo_busca", postgresql_ops={"termo_busca": "text_pattern_ops"}),
     Index("catalogo_termo_principio", "principio_busca", postgresql_ops={"principio_busca": "text_pattern_ops"}),
@@ -282,5 +307,5 @@ concomitante = Table(
     Column("atendimento_id", BigInteger, ForeignKey("atendimento.id"), primary_key=True),
     Column("posicao", Integer, primary_key=True),
     Column("registro", JSONB, nullable=False),
-    CheckConstraint("posicao BETWEEN 1 AND 40"),
+    CheckConstraint("posicao BETWEEN 1 AND 40", name="concomitante_posicao_check"),
 )

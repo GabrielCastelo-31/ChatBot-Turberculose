@@ -6,12 +6,18 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, select
-from .adapters.auth.authx import AuthXTokenProvider, jwt_secret_from_env
+from .adapters.auth.authx import (
+    AuthXTokenProvider,
+    jwt_secret_from_env,
+    privacy_policy_from_env,
+)
+from .adapters.auth.password import Argon2PasswordHasher
 from .adapters.catalog.cmed_postgres import PostgresCmedCatalog
 from .adapters.persistence.access_repository import PostgresAccessRepository
 from .adapters.persistence.atendimento_repository import PostgresRoteiroCatalog
+from .application.access import AccessService
 from .application.atendimento import CachedRoteiroCatalog
-from .domain.access import AccessError, AccessService, PrivacyPolicy
+from .domain.access import AccessError
 from .domain.atendimento import ConflictError, InputError
 from .routers import admin, atendimentos, auth, catalogo
 
@@ -24,7 +30,12 @@ async def lifespan(app: FastAPI):
     app.state.engine = engine
     app.state.catalog = CachedRoteiroCatalog(PostgresRoteiroCatalog(engine))
     app.state.tokens = tokens
-    app.state.access = AccessService(PostgresAccessRepository(engine), PrivacyPolicy.configured(), tokens=tokens)
+    app.state.access = AccessService(
+        PostgresAccessRepository(engine),
+        privacy_policy_from_env(),
+        hasher=Argon2PasswordHasher(),
+        tokens=tokens,
+    )
     app.state.cmed = PostgresCmedCatalog(engine)
     app.state.local_http = local_http
     try:

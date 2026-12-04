@@ -24,8 +24,10 @@ source = [
   "backend.domain.access",
   "backend.domain.concomitants",
   "backend.domain.medicine_names",
+  "backend.application.access",
   "backend.application.atendimento",
   "backend.adapters.auth.authx",
+  "backend.adapters.auth.password",
   "backend.adapters.catalog.cmed_curated",
   "backend.adapters.catalog.cmed_parser",
 ]

@@ -1,4 +1,4 @@
-import { EtapaMeta, Step, Visit } from "./models";
+import { ChecklistItem, DiagnosisMeta, EtapaMeta, Step, Visit } from "./models";
 
 export type NavigationDestination = "current" | "correct" | "advance";
 
@@ -190,6 +190,8 @@ export function summarizeStepAnswer(
   etapa: EtapaMeta,
   visit: Visit,
   labelMap: Record<string, string>,
+  checklist: ChecklistItem[] = [],
+  diagnosisMeta?: DiagnosisMeta,
 ): string {
   const parts: string[] = [];
   if (etapa.campos.includes("tipo")) {
@@ -202,7 +204,7 @@ export function summarizeStepAnswer(
     parts.push(`Idade: ${visit.idade ?? "não informada"} · Peso (kg): ${visit.peso ?? "não informado"}`);
   }
   if (etapa.campos.includes("diagnostico")) {
-    const meta = visit.opcoes.diagnostico_meta;
+    const meta = diagnosisMeta ?? visit.opcoes.diagnostico_meta;
     if (meta?.percursos_sem_diagnostico.includes(visit.tipo)) {
       parts.push(`${labelMap[visit.tipo] ?? visit.tipo} · ${labelMap.preventivo ?? "Percurso preventivo"}`);
     } else {
@@ -214,8 +216,9 @@ export function summarizeStepAnswer(
     }
   }
   if (etapa.campos.includes("documentos")) {
+    const items = checklist.length ? checklist : (visit.opcoes.checklist ?? []);
     parts.push(
-      visit.checklist
+      items
         .map((item) => `${item.rotulo}: ${labelMap[visit.documentos[item.codigo]] ?? visit.documentos[item.codigo]}`)
         .join(" · "),
     );

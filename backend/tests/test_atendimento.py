@@ -1,12 +1,14 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from typing import Iterable
 import pytest
 from backend.application.atendimento import (
     Atendimento,
     CachedRoteiroCatalog,
-    MemoryRoteiroCatalog,
+    roteiro_metadata,
 )
+from backend.application.ports import CmedCatalog, Repository, RoteiroCatalog
 from backend.domain.atendimento import (
     ConflictError,
     InputError,
@@ -17,8 +19,9 @@ from backend.domain.diseases.tb import (
     normalize_tb_diagnosis,
     tb_diagnosis_review_profile,
 )
-from backend.domain.rules import Achado, GrupoDeRegras, formatar_revisao
+from backend.domain.rules import Achado, GrupoDeRegras, RegraClinica, formatar_revisao
 from backend.domain.strategy import EtapaSpec, RoteiroSpec, build_strategy
+from backend.routers.atendimentos import Patch
 
 
 def tb_v1_spec() -> RoteiroSpec:
@@ -96,7 +99,37 @@ def tb_v1_spec() -> RoteiroSpec:
     )
 
 
-class MemoryRepository:
+class MemoryRoteiroCatalog(RoteiroCatalog):
+    """Adaptador em memória da porta RoteiroCatalog exclusivamente para testes."""
+
+    def __init__(self, specs: Iterable[RoteiroSpec]):
+        self._by_id = {spec.id: spec for spec in specs}
+
+    def get(self, roteiro_id: str) -> RoteiroSpec:
+        return self._by_id[roteiro_id]
+
+    def get_vigente(self, doenca_codigo: str | None = None) -> RoteiroSpec:
+        for spec in self._by_id.values():
+            if spec.status == "publicado" and (doenca_codigo is None or spec.doenca_codigo == doenca_codigo):
+                return spec
+        raise InputError("Roteiro vigente não encontrado para a doença informada.")
+
+
+class MemoryCmedCatalog(CmedCatalog):
+    """Stub em memória da porta CmedCatalog para testes unitários."""
+
+    def __init__(self, terms: dict[str, dict] | None = None):
+        self._terms = {k.lower(): v for k, v in (terms or {}).items()}
+
+    def search(self, phrase: str) -> dict:
+        resolved = self.resolve_term(phrase)
+        return {"sugestoes": [resolved] if resolved else [], "apresentacoes": None, "resolvido": resolved}
+
+    def resolve_term(self, phrase: str) -> dict | None:
+        return self._terms.get(phrase.strip().lower())
+
+
+class MemoryRepository(Repository):
     """Adaptador em memória com trilha de eventos e diffs idênticos ao adaptador PostgreSQL."""
 
     def __init__(self):
@@ -231,13 +264,24 @@ def test_invalid_patch(service, payload):
 def test_sidebar_forward_jump_allowed_while_backward_patch_and_cross_fields_blocked(service):
     visit = service.create({"tipo": "tb", "situacao": "inicio"})
     assert visit["acoes"] == ["dados", "documentos", "prescricao", "revisao"]
+    assert visit["proxima_etapa"] == "documentos"
+    assert visit["etapa_atual"]["codigo"] == "dados"
+    assert "etapas" not in visit and "rotulos" not in visit and "checklist" not in visit
+    assert set(visit["opcoes"]) == {"tipos", "esquemas", "esquemas_por_percurso"}
     with pytest.raises(InputError, match="Campos indisponíveis"):
         service.update("demo", {"etapa": "documentos", "prescricao": {"vias": 2}})
     with pytest.raises(InputError, match="Campos indisponíveis"):
         service.update("demo", {"prescricao": {"vias": 2}})
-    # Salto direto à frente permitido pelo menu lateral (RT-02)
+    # Salto direto à frente permitido pelo menu lateral (RT-02); acoes reflete apenas transições válidas
     jumped = service.update("demo", {"etapa": "prescricao"})
     assert jumped["etapa"] == "prescricao"
+    assert jumped["acoes"] == ["prescricao", "revisao"]
+    assert jumped["proxima_etapa"] == "revisao"
+    assert set(jumped["opcoes"]) == {"medicamentos", "formas"}
+    # Contexto sob demanda para corrigir etapa anterior sem trafegar roteiro inteiro
+    dados_ctx = service.stage_context("demo", "dados")
+    assert dados_ctx["etapa"] == "dados"
+    assert set(dados_ctx["opcoes"]) == {"tipos", "esquemas", "esquemas_por_percurso"}
     # Retrocesso por PATCH continua bloqueado — deve usar comando de correção US-004
     with pytest.raises(InputError, match="Transição"):
         service.update("demo", {"etapa": "dados"})
@@ -278,7 +322,7 @@ def test_transcription_locks_kind_and_preserves_medication_order(service):
         {"nome": "Isoniazida", "concentracao": "100 mg"},
     ]}})
     assert [med["nome"] for med in visit["prescricao"]["medicamentos"]] == ["Rifampicina", "Isoniazida"]
-    assert visit["opcoes"]["tipos"] == ["tb"]
+    assert service.stage_context("demo", "dados")["opcoes"]["tipos"] == ["tb"]
     assert any("diverge" in text for text in visit["revisao"]["pendencias"])
     assert any("não comparável" in text for text in visit["revisao"]["limitacoes"])
     with pytest.raises(InputError, match="Mudança de percurso"):
@@ -347,11 +391,13 @@ def test_normalize_rejects_invalid_root():
 
 def test_opening_options_and_list_delegate_through_facade(service):
     opening = service.opening_options()
+    assert opening["codigo"] == "tb-v1"
     assert opening["doenca"] == "tb"
     assert opening["esquemas"] == {"tb": ["RHZE", "RHZ", "RH"], "iltb": ["3HP", "6H", "9H", "4R"]}
     assert [e["codigo"] for e in opening["etapas"]] == ["dados", "documentos", "prescricao", "revisao"]
     assert opening["rotulos"]["tb"] == "TB ativa"
     assert opening["checklist"][0] == {"codigo": "foto", "rotulo": "Documento com foto"}
+    assert roteiro_metadata(service.catalog, "tb-v1") == opening
     with pytest.raises(InputError, match="Roteiro vigente não encontrado"):
         service.opening_options("desconhecida")
     visit = service.create({"tipo": "tb", "situacao": "inicio"})
@@ -411,11 +457,34 @@ def test_declarative_disease_runs_without_hardcoded_tb():
     row = _hanseniase_row()
     spec_from_json = RoteiroSpec.from_record(row)
     spec_from_db = RoteiroSpec.from_record(
-        {**row, "id": 2, "codigo": "hanseniase-v1"},
+        {
+            **row,
+            "id": 2,
+            "codigo": "hanseniase-v1",
+            "definicao": {k: v for k, v in row["definicao"].items() if k != "etapas"},
+        },
         etapas_rows=[
-            {"codigo": "triagem", "rotulo": "Triagem", "descricao": "Selecione a classificação operacional.", "permite_rag": False},
-            {"codigo": "documentos", "rotulo": "Documentos", "descricao": "Verifique os documentos da unidade.", "permite_rag": False},
-            {"codigo": "revisao", "rotulo": "Revisão", "descricao": "Revise o atendimento.", "permite_rag": True},
+            {
+                "codigo": "triagem",
+                "rotulo": "Triagem",
+                "descricao": "Selecione a classificação operacional.",
+                "campos": ["tipo", "situacao", "esquema"],
+                "permite_rag": False,
+            },
+            {
+                "codigo": "documentos",
+                "rotulo": "Documentos",
+                "descricao": "Verifique os documentos da unidade.",
+                "campos": ["documentos"],
+                "permite_rag": False,
+            },
+            {
+                "codigo": "revisao",
+                "rotulo": "Revisão",
+                "descricao": "Revise o atendimento.",
+                "campos": [],
+                "permite_rag": True,
+            },
         ],
     )
     assert spec_from_db == spec_from_json
@@ -459,7 +528,7 @@ def test_cached_roteiro_catalog_caches_published_only():
     draft = replace(v1, id="tb-v2-draft", versao=2, status="rascunho")
     calls = {"get": 0, "vigente": 0}
 
-    class SpyCatalog:
+    class SpyCatalog(RoteiroCatalog):
         def __init__(self):
             self.inner = MemoryRoteiroCatalog((v1, draft))
 
@@ -486,7 +555,7 @@ def test_cached_roteiro_catalog_caches_published_only():
 
 
 def test_composite_rules_use_spec_reference_and_factory_validates_engine():
-    class RegraAlertaFake:
+    class RegraAlertaFake(RegraClinica):
         def avaliar(self, record: dict) -> list[Achado]:
             return [Achado("CLIN-FAKE-01", "alerta", "Alerta simulado.", "Manual de Teste")]
 
@@ -552,6 +621,7 @@ def test_tb_v2_diagnosis_rules_profiles_and_compatibility_alerts(kind):
     visit = svc.update(visit["id"], {"etapa": "diagnostico"})
     assert any("forma clínica" in p for p in visit["revisao"]["pendencias"]) == (kind == "tb")
     assert "diagnostico_meta" in visit["opcoes"]
+    assert ("diagnostico" in visit["opcoes"]) == (kind == "tb")
 
     data = {
         "forma": "mista", "localizacoes": ["outra"], "outra_localizacao": "Abdominal",
@@ -563,8 +633,9 @@ def test_tb_v2_diagnosis_rules_profiles_and_compatibility_alerts(kind):
             svc.update(visit["id"], {"diagnostico": data})
         return
 
-    visit = svc.update(visit["id"], {"diagnostico": data, "etapa": "documentos"})
+    visit = svc.update(visit["id"], {"diagnostico": data, "etapa": "revisao"})
     assert visit["opcoes"]["perfil_revisao"] == "revisao_especifica"
+    assert "diagnostico" not in visit["opcoes"]
     assert any("revisão específica" in p for p in visit["revisao"]["pendencias"])
     assert any("sem resultado" in p for p in visit["revisao"]["limitacoes"])
     # Todas as fontes clínicas vêm da referência do roteiro, nunca "Requisitos US-*"
@@ -620,3 +691,88 @@ def test_tb_diagnosis_profile_concluido_without_phase():
 def test_invalid_diagnosis(value):
     with pytest.raises(InputError):
         normalize_tb_diagnosis(value, "tb")
+
+
+def test_polymorphic_diagnosis_switching_route_cmed_port_and_abc_enforcement():
+    # P0 (C1): router aceita diagnóstico de outra doença (sem campos hardcoded de TB)
+    patch = Patch(diagnostico={"classificacao_operacional": "mb", "grau_incapacidade": 1, "lesoes": ["placa"]})
+    assert patch.diagnostico["classificacao_operacional"] == "mb"
+
+    hans = _hanseniase_row()
+    hans["definicao"]["etapas"].insert(
+        1,
+        {
+            "codigo": "diagnostico",
+            "rotulo": "Diagnóstico",
+            "descricao": "Registre a classificação operacional.",
+            "campos": ["diagnostico"],
+            "permite_rag": False,
+        },
+    )
+    hans_spec = RoteiroSpec.from_record(hans)
+    hans_svc = Atendimento(MemoryRepository(), MemoryRoteiroCatalog((hans_spec,)))
+    h_visit = hans_svc.create({"doenca": "hanseniase", "tipo": "mb", "situacao": "inicio", "esquema": "PQT-U 12"})
+    h_visit = hans_svc.update(h_visit["id"], {"etapa": "diagnostico"})
+    h_visit = hans_svc.update(
+        h_visit["id"],
+        {"diagnostico": {"classificacao_operacional": "mb", "grau_incapacidade": 1, "lesoes": ["placa"]}},
+    )
+    assert h_visit["diagnostico"] == {"classificacao_operacional": "mb", "grau_incapacidade": 1, "lesoes": ["placa"]}
+    with pytest.raises(InputError, match="diagnóstico inválidos"):
+        hans_svc.update(h_visit["id"], {"diagnostico": {"nested": {"bad": 1}}})
+
+    # P1 (C2): enriquecimento CMED ocorre na aplicação via porta CmedCatalog (paridade Memory/Postgres)
+    v1 = tb_v1_spec()
+    v2 = replace(
+        v1,
+        id="tb-v2",
+        etapas=(
+            v1.etapas[0],
+            EtapaSpec("diagnostico", "Diagnóstico", ("diagnostico",)),
+            v1.etapas[1],
+            v1.etapas[2],
+            EtapaSpec("concomitantes", "Concomitantes", ("concomitantes",)),
+            v1.etapas[-1],
+        ),
+    )
+    cmed = MemoryCmedCatalog(
+        {
+            "glifage xr": {
+                "termo": "Glifage XR",
+                "tipo_termo": "comercial",
+                "principio_ativo": "metformina",
+                "origem": "curado",
+            }
+        }
+    )
+    svc = Atendimento(MemoryRepository(), MemoryRoteiroCatalog((v2,)), cmed=cmed)
+    visit = svc.create({"tipo": "tb", "situacao": "inicio", "esquema": "RHZE"})
+    visit = svc.update(visit["id"], {"etapa": "diagnostico"})
+    visit = svc.update(visit["id"], {"diagnostico": {"forma": "pulmonar", "gravidade": "nao_grave", "sensibilidade": "sensivel", "fase": "intensiva"}})
+    # P1 (C4): trocar percurso TB -> ILTB enviando diagnostico: {} limpa sem mesclar dados antigos
+    switched = svc.correct(visit["id"], "dados", {"tipo": "iltb"}, visit["revisao_registro"])
+    assert switched["tipo"] == "iltb" and switched["diagnostico"] == {}
+    visit = svc.update(switched["id"], {"etapa": "concomitantes"})
+    assert set(visit["opcoes"]) == {"concomitantes"}
+    visit = svc.update(
+        visit["id"],
+        {
+            "concomitantes": {
+                "estado": "em_uso",
+                "itens": [
+                    {"categoria": "medicamento", "entrada_original": "Glifage XR", "concentracao": "500 mg", "horarios": ["08:00"]},
+                    {"categoria": "medicamento", "entrada_original": "Metformina", "concentracao": "500 mg", "horarios": ["20:00"]},
+                ],
+            }
+        },
+    )
+    assert visit["concomitantes"]["itens"][0]["catalogo"]["principio_ativo"] == "metformina"
+    assert any("possível repetição de metformina" in p for p in visit["revisao"]["pendencias"])
+
+    # P2 (ABC): porta incompleta falha imediatamente na instanciação
+    class IncompleteCatalog(RoteiroCatalog):
+        def get(self, roteiro_id: str) -> RoteiroSpec:
+            raise NotImplementedError
+
+    with pytest.raises(TypeError, match="abstract"):
+        IncompleteCatalog()

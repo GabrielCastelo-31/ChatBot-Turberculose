@@ -98,7 +98,7 @@ def tb_diagnosis_review_profile(record: dict, config: dict | None = None) -> str
     return "revisao_dependente_dos_dados"
 
 
-class RegraDiagnosticoTB:
+class RegraDiagnosticoTB(RegraClinica):
     """Regras determinísticas de diagnóstico, fase e compatibilidade de esquema em TB/ILTB (US-006)."""
 
     def __init__(self, config: dict | None = None, fonte: str = ""):
@@ -197,11 +197,21 @@ class TuberculosisStrategy(DeclarativeStrategy):
             return normalize_tb_diagnosis(value, merged["tipo"], self._diagnosis_config)
         return super().normalize_field(field, value, merged)
 
-    def describe(self, record: dict) -> dict:
-        result = super().describe(record)
-        if "diagnostico" in self._states:
+    def describe(self, record: dict, *, step: str | None = None) -> dict:
+        result = super().describe(record, step=step)
+        state = self._state_for(step or record["etapa"])
+        if "diagnostico" in state.fields:
             cfg = self._diagnosis_config
-            result["opcoes"]["diagnostico"] = {k: list(v) for k, v in cfg["opcoes"].items()}
+            if record["tipo"] not in cfg["percursos_sem_diagnostico"]:
+                result["opcoes"]["diagnostico"] = {k: list(v) for k, v in cfg["opcoes"].items()}
+            result["opcoes"]["diagnostico_meta"] = {
+                "percursos_sem_diagnostico": list(cfg["percursos_sem_diagnostico"]),
+                "formas_com_localizacao": list(cfg["formas_com_localizacao"]),
+                "localizacao_livre": cfg["localizacao_livre"],
+            }
+            result["opcoes"]["perfil_revisao"] = tb_diagnosis_review_profile(record, cfg)
+        elif "diagnostico" in self._states and state.next_step is None:
+            cfg = self._diagnosis_config
             result["opcoes"]["diagnostico_meta"] = {
                 "percursos_sem_diagnostico": list(cfg["percursos_sem_diagnostico"]),
                 "formas_com_localizacao": list(cfg["formas_com_localizacao"]),

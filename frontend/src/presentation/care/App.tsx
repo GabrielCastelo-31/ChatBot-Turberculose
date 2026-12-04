@@ -26,12 +26,15 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
+  ChecklistItem,
   CorrectionEvent,
+  EtapaMeta,
   Kind,
   labels as baseLabels,
   Med,
   medicationLabels,
   RoteiroOpening,
+  StageContext,
   Step,
   Summary,
   Visit,
@@ -87,7 +90,17 @@ function DiffTable({ rows }: { rows: DiffRow[] }) {
   );
 }
 
-function Review({ v, labelMap }: { v: Visit; labelMap: Record<string, string> }) {
+function Review({
+  v,
+  etapas,
+  checklist,
+  labelMap,
+}: {
+  v: Visit;
+  etapas: EtapaMeta[];
+  checklist: ChecklistItem[];
+  labelMap: Record<string, string>;
+}) {
   const p = v.prescricao;
   return (
     <div className="space-y-4 text-sm">
@@ -106,7 +119,7 @@ function Review({ v, labelMap }: { v: Visit; labelMap: Record<string, string> })
 
       <div className="space-y-1">
         <h3 className="m-0 text-sm font-semibold">Documentos</h3>
-        {v.checklist.map((item) => (
+        {checklist.map((item) => (
           <p key={item.codigo} className="m-0 text-foreground">
             <span className="text-muted-foreground">{item.rotulo}:</span>{" "}
             {labelMap[v.documentos[item.codigo]] ?? v.documentos[item.codigo]}
@@ -139,7 +152,7 @@ function Review({ v, labelMap }: { v: Visit; labelMap: Record<string, string> })
         ))}
       </div>
 
-      {v.etapas.some((step) => step.campos.includes("diagnostico")) && (
+      {etapas.some((step) => step.campos.includes("diagnostico")) && (
         <>
           <Separator />
           <div className="space-y-1.5">
@@ -154,7 +167,7 @@ function Review({ v, labelMap }: { v: Visit; labelMap: Record<string, string> })
         </>
       )}
 
-      {v.etapas.some((step) => step.campos.includes("concomitantes")) && (
+      {etapas.some((step) => step.campos.includes("concomitantes")) && (
         <>
           <Separator />
           <div className="space-y-1.5">
@@ -235,6 +248,7 @@ export function App({ expired }: { expired: () => void }) {
   const [screen, setScreen] = useState<"list" | "opening" | "visit">("list");
   const [records, setRecords] = useState<Summary[]>([]);
   const [roteiro, setRoteiro] = useState<RoteiroOpening | null>(null);
+  const [roteiroCache, setRoteiroCache] = useState<Record<string, RoteiroOpening>>({});
   const [kind, setKind] = useState("");
   const [situation, setSituation] = useState("");
   const [regimen, setRegimen] = useState("");
@@ -244,6 +258,7 @@ export function App({ expired }: { expired: () => void }) {
   const [message, setMessage] = useState("");
   const retry = useRef<() => Promise<void>>(async () => {});
   const [correction, setCorrection] = useState<Step>();
+  const [correctionContext, setCorrectionContext] = useState<StageContext | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [history, setHistory] = useState<CorrectionEvent[] | null>(null);
   const [stale, setStale] = useState(false);
@@ -262,6 +277,7 @@ export function App({ expired }: { expired: () => void }) {
         if (!active) return;
         setRecords(items);
         setRoteiro(options);
+        setRoteiroCache((prev) => ({ ...prev, [options.codigo]: options }));
       })
       .catch((failure: Error) => {
         if (!active) return;
@@ -303,7 +319,7 @@ export function App({ expired }: { expired: () => void }) {
         onClick: () =>
           void run(
             isStale && visit
-              ? async () => show(await api<Visit>("atendimentos/" + visit.id), "Atendimento recarregado")
+              ? async () => showVisit(await api<Visit>("atendimentos/" + visit.id), "Atendimento recarregado")
               : retry.current,
           ),
       });
@@ -312,14 +328,22 @@ export function App({ expired }: { expired: () => void }) {
     }
   }
 
+  async function ensureRoteiro(code: string) {
+    if (roteiroCache[code]) return;
+    const loaded = await api<RoteiroOpening>("roteiro/" + encodeURIComponent(code));
+    setRoteiroCache((prev) => ({ ...prev, [loaded.codigo]: loaded }));
+  }
+
   async function list() {
     const [items, options] = await loadList();
     setCorrection(undefined);
+    setCorrectionContext(null);
     setConfirming(false);
     setHistory(null);
     setPendingNav(null);
     setStale(false);
     setRoteiro(options);
+    setRoteiroCache((prev) => ({ ...prev, [options.codigo]: options }));
     setRecords(items);
     setVisit(null);
     setSaved(null);
@@ -329,6 +353,7 @@ export function App({ expired }: { expired: () => void }) {
 
   function show(v: Visit, msg: string) {
     setCorrection(undefined);
+    setCorrectionContext(null);
     setConfirming(false);
     setHistory(null);
     setPendingNav(null);
@@ -337,6 +362,23 @@ export function App({ expired }: { expired: () => void }) {
     setSaved(v);
     setScreen("visit");
     setMessage(msg);
+  }
+
+  async function showVisit(v: Visit, msg: string) {
+    await ensureRoteiro(v.roteiro);
+    show(v, msg);
+  }
+
+  async function openCorrection(target: Step, visitId?: string) {
+    const id = visitId ?? visit?.id;
+    if (!id) return;
+    const ctx = await api<StageContext>(`atendimentos/${id}/etapas/${encodeURIComponent(target)}`);
+    setCorrectionContext(ctx);
+    setCorrection(target);
+    setConfirming(false);
+    setPendingNav(null);
+    dismissErrorToast();
+    setMessage("");
   }
 
   function edit(value: Partial<Visit>) {
@@ -353,7 +395,9 @@ export function App({ expired }: { expired: () => void }) {
       revisao_registro: saved.revisao_registro,
       ...(includeChanges ? visitChanges(visit, saved, saved.campos) : {}),
     };
-    show(await api<Visit>("atendimentos/" + visit.id, "PATCH", payload), "Atendimento salvo");
+    const updated = await api<Visit>("atendimentos/" + visit.id, "PATCH", payload);
+    await showVisit(updated, "Atendimento salvo");
+    return updated;
   }
 
   async function saveCorrection() {
@@ -363,7 +407,7 @@ export function App({ expired }: { expired: () => void }) {
       show(saved, "Nenhuma alteração para corrigir.");
       return;
     }
-    show(
+    await showVisit(
       await api<Visit>("atendimentos/" + visit.id + "/correcoes", "POST", {
         etapa: correction,
         revisao_registro: saved.revisao_registro,
@@ -380,26 +424,32 @@ export function App({ expired }: { expired: () => void }) {
     });
   }
 
-  const activeEtapas = visit?.etapas ?? roteiro?.etapas ?? [];
+  const currentRoteiro = (visit ? roteiroCache[visit.roteiro] : null) ?? roteiro;
+  const activeEtapas = currentRoteiro?.etapas ?? (visit ? [visit.etapa_atual] : []);
   const steps = activeEtapas.map((e) => e.codigo);
   const catalog = roteiro?.esquemas ?? {};
+  const activeOptions = correction ? (correctionContext?.opcoes ?? {}) : (visit?.opcoes ?? {});
+  const activeChecklist = activeOptions.checklist ?? currentRoteiro?.checklist ?? [];
   const activeFields = correction
-    ? (activeEtapas.find((e) => e.codigo === correction)?.campos ?? [])
+    ? (correctionContext?.campos ?? activeEtapas.find((e) => e.codigo === correction)?.campos ?? [])
     : (visit?.campos ?? []);
   const checklistLabels = Object.fromEntries(
-    (visit?.checklist ?? roteiro?.checklist ?? []).map((i) => [i.codigo, i.rotulo]),
+    (currentRoteiro?.checklist ?? activeChecklist).map((i) => [i.codigo, i.rotulo]),
   );
   const labelMap: Record<string, string> = {
     ...baseLabels,
     ...checklistLabels,
-    ...(roteiro?.rotulos ?? {}),
-    ...(visit?.rotulos ?? {}),
+    ...(currentRoteiro?.rotulos ?? {}),
   };
 
   const promptFor = (code: string) =>
     code === "abertura"
       ? OPENING_PROMPT
-      : (activeEtapas.find((e) => e.codigo === code)?.descricao ?? "");
+      : correction && correctionContext?.etapa === code
+        ? correctionContext.etapa_atual.descricao
+        : visit?.etapa_atual.codigo === code
+          ? visit.etapa_atual.descricao
+          : (activeEtapas.find((e) => e.codigo === code)?.descricao ?? "");
 
   const step = visit?.etapa;
   const stepIndex = step ? steps.indexOf(step) : -1;
@@ -426,6 +476,7 @@ export function App({ expired }: { expired: () => void }) {
     }
     if (intent.kind === "focus-current") {
       setCorrection(undefined);
+      setCorrectionContext(null);
       setConfirming(false);
       setPendingNav(null);
       dismissErrorToast();
@@ -433,14 +484,12 @@ export function App({ expired }: { expired: () => void }) {
       return;
     }
     if (intent.kind === "correct") {
-      setCorrection(intent.target);
-      setConfirming(false);
-      setPendingNav(null);
-      dismissErrorToast();
-      setMessage("");
+      void run(() => openCorrection(intent.target));
       return;
     }
-    void run(() => save(intent.target, false));
+    void run(async () => {
+      await save(intent.target, false);
+    });
   }
 
   function handleBackToList() {
@@ -464,12 +513,17 @@ export function App({ expired }: { expired: () => void }) {
     }
     if (nav.destination === "current") {
       setCorrection(undefined);
+      setCorrectionContext(null);
       setMessage("Alterações descartadas.");
     } else if (nav.destination === "correct") {
-      setCorrection(nav.target);
-      setMessage("Alterações descartadas.");
+      void run(async () => {
+        await openCorrection(nav.target);
+        setMessage("Alterações descartadas.");
+      });
     } else {
-      void run(() => save(nav.target, false));
+      void run(async () => {
+        await save(nav.target, false);
+      });
     }
   }
 
@@ -489,11 +543,13 @@ export function App({ expired }: { expired: () => void }) {
       return;
     }
     if (nav.destination === "advance") {
-      void run(() => save(nav.target, true));
+      void run(async () => {
+        await save(nav.target, true);
+      });
     } else if (nav.destination === "correct") {
       void run(async () => {
-        await save(visit.etapa, true);
-        setCorrection(nav.target);
+        const updated = await save(visit.etapa, true);
+        await openCorrection(nav.target, updated?.id);
       });
     }
   }
@@ -598,7 +654,7 @@ export function App({ expired }: { expired: () => void }) {
                         size="sm"
                         onClick={() =>
                           void run(async () =>
-                            show(await api<Visit>("atendimentos/" + r.id), "Atendimento retomado"),
+                            showVisit(await api<Visit>("atendimentos/" + r.id), "Atendimento retomado"),
                           )
                         }
                       >
@@ -745,7 +801,15 @@ export function App({ expired }: { expired: () => void }) {
                               <UserRound className="size-4 text-primary" aria-hidden="true" />
                               Sua resposta
                             </p>
-                            <p className="m-0 text-foreground/90">{summarizeStepAnswer(etapa, saved, labelMap)}</p>
+                            <p className="m-0 text-foreground/90">
+                              {summarizeStepAnswer(
+                                etapa,
+                                saved,
+                                labelMap,
+                                currentRoteiro?.checklist ?? [],
+                                saved.opcoes.diagnostico_meta,
+                              )}
+                            </p>
                           </div>
                         </section>
                       );
@@ -775,7 +839,7 @@ export function App({ expired }: { expired: () => void }) {
                           }
                           void run(async () => {
                             if (screen === "opening") {
-                              show(
+                              await showVisit(
                                 await api<Visit>("atendimentos", "POST", {
                                   doenca: roteiro?.doenca,
                                   tipo: kind,
@@ -784,8 +848,8 @@ export function App({ expired }: { expired: () => void }) {
                                 }),
                                 "Atendimento salvo",
                               );
-                            } else if (step && steps.length) {
-                              await save(steps[Math.min(stepIndex + 1, steps.length - 1)]);
+                            } else if (visit && step && steps.length) {
+                              await save(visit.proxima_etapa ?? steps[Math.min(stepIndex + 1, steps.length - 1)]);
                             }
                           });
                         }}
@@ -818,7 +882,7 @@ export function App({ expired }: { expired: () => void }) {
                                 <Field
                                   label="Tipo de cuidado"
                                   required
-                                  options={visit?.opcoes.tipos ?? Object.keys(catalog)}
+                                  options={visit ? (activeOptions.tipos ?? Object.keys(catalog)) : Object.keys(catalog)}
                                   labelMap={labelMap}
                                   value={visit?.tipo ?? kind}
                                   onChange={(v) =>
@@ -837,7 +901,7 @@ export function App({ expired }: { expired: () => void }) {
                                   label="Esquema informado"
                                   options={
                                     visit
-                                      ? (visit.opcoes.esquemas_por_percurso[visit.tipo] ?? [])
+                                      ? (activeOptions.esquemas_por_percurso?.[visit.tipo] ?? activeOptions.esquemas ?? [])
                                       : (catalog[kind] ?? [])
                                   }
                                   labelMap={labelMap}
@@ -870,7 +934,7 @@ export function App({ expired }: { expired: () => void }) {
 
                             {visit && hasField("documentos") && (
                               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                                {visit.checklist.map((item) => (
+                                {activeChecklist.map((item) => (
                                   <Field
                                     key={item.codigo}
                                     label={item.rotulo}
@@ -893,6 +957,7 @@ export function App({ expired }: { expired: () => void }) {
                             {visit && hasField("prescricao") && (
                               <PrescriptionForm
                                 visit={visit}
+                                options={activeOptions}
                                 change={(prescricao) => edit({ prescricao })}
                               />
                             )}
@@ -901,8 +966,8 @@ export function App({ expired }: { expired: () => void }) {
                               <DiagnosisForm
                                 kind={visit.tipo}
                                 value={visit.diagnostico}
-                                options={visit.opcoes.diagnostico ?? {}}
-                                meta={visit.opcoes.diagnostico_meta}
+                                options={activeOptions.diagnostico ?? {}}
+                                meta={activeOptions.diagnostico_meta}
                                 labelMap={labelMap}
                                 change={(diagnostico) => edit({ diagnostico })}
                               />
@@ -911,14 +976,21 @@ export function App({ expired }: { expired: () => void }) {
                             {visit && hasField("concomitantes") && (
                               <ConcomitantForm
                                 value={visit.concomitantes}
-                                options={visit.opcoes.concomitantes}
+                                options={activeOptions.concomitantes}
                                 labelMap={labelMap}
                                 change={(concomitantes) => edit({ concomitantes })}
                               />
                             )}
                           </fieldset>
 
-                          {visit && isLastStep && !correction && <Review v={visit} labelMap={labelMap} />}
+                          {visit && isLastStep && !correction && (
+                            <Review
+                              v={visit}
+                              etapas={activeEtapas}
+                              checklist={currentRoteiro?.checklist ?? []}
+                              labelMap={labelMap}
+                            />
+                          )}
 
                           {correction && confirming && (
                             <Alert
@@ -968,7 +1040,7 @@ export function App({ expired }: { expired: () => void }) {
                                     type="button"
                                     variant="outline"
                                     disabled={stale}
-                                    onClick={() => void run(() => save(step))}
+                                    onClick={() => void run(async () => { await save(step); })}
                                   >
                                     <Save data-icon="inline-start" />
                                     Salvar etapa

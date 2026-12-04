@@ -5,7 +5,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Visit, Med, emptyMed, medicationLabels, labels } from "@/domain/models";
+import { Visit, VisitOptions, Med, emptyMed, medicationLabels, labels } from "@/domain/models";
 import { maskBrDate, maskTime24 } from "@/domain/navigation";
 
 type Props = {
@@ -93,12 +93,16 @@ export function Field({
 
 export function PrescriptionForm({
   visit,
+  options = visit.opcoes,
   change,
 }: {
   visit: Visit;
+  options?: VisitOptions;
   change: (p: Visit["prescricao"]) => void;
 }) {
   const p = visit.prescricao;
+  const medCatalog = options.medicamentos ?? {};
+  const formas = options.formas ?? [];
   const update = (v: Partial<typeof p>) => change({ ...p, ...v });
   function edit(i: number, key: keyof Med, value: string) {
     const meds = p.medicamentos.map((m, n) =>
@@ -159,11 +163,11 @@ export function PrescriptionForm({
               const isTime = k.startsWith("horario");
               let options =
                 k === "nome"
-                  ? Object.keys(visit.opcoes.medicamentos)
+                  ? Object.keys(medCatalog)
                   : k === "forma"
-                    ? visit.opcoes.formas
+                    ? formas
                     : k === "concentracao"
-                      ? (visit.opcoes.medicamentos[m.nome] ?? [])
+                      ? (medCatalog[m.nome] ?? [])
                       : undefined;
               if (options && m[k] && !options.includes(m[k])) options = [...options, m[k]];
               return (

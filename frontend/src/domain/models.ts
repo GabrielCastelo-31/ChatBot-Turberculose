@@ -26,6 +26,7 @@ export type ChecklistItem = {
 };
 
 export type RoteiroOpening = {
+  codigo: string;
   doenca: string;
   esquemas: Record<string, string[]>;
   etapas: EtapaMeta[];
@@ -140,12 +141,36 @@ export type CorrectionEvent = {
   };
 };
 
+export type VisitOptions = {
+  tipos?: Kind[];
+  esquemas?: string[];
+  esquemas_por_percurso?: Record<string, string[]>;
+  checklist?: ChecklistItem[];
+  diagnostico?: Record<string, string[]>;
+  diagnostico_meta?: DiagnosisMeta;
+  perfil_revisao?: string;
+  concomitantes?: ConcomitantOptions;
+  medicamentos?: Record<string, string[]>;
+  formas?: string[];
+};
+
+export type StageContext = {
+  etapa: Step;
+  etapa_atual: EtapaMeta;
+  proxima_etapa: Step | null;
+  campos: string[];
+  acoes: Step[];
+  opcoes: VisitOptions;
+};
+
 export type Visit = {
   id: string;
   tipo: Kind;
   situacao: string;
   roteiro: string;
   etapa: Step;
+  etapa_atual: EtapaMeta;
+  proxima_etapa: Step | null;
   idade: number | string | null;
   peso: number | string | null;
   esquema: string;
@@ -157,22 +182,9 @@ export type Visit = {
     validade_profissional: string;
     medicamentos: Med[];
   };
-  opcoes: {
-    tipos: Kind[];
-    esquemas: string[];
-    esquemas_por_percurso: Record<string, string[]>;
-    diagnostico?: Record<string, string[]>;
-    diagnostico_meta?: DiagnosisMeta;
-    perfil_revisao?: string;
-    concomitantes?: ConcomitantOptions;
-    medicamentos: Record<string, string[]>;
-    formas: string[];
-  };
+  opcoes: VisitOptions;
   campos: string[];
   acoes: Step[];
-  etapas: EtapaMeta[];
-  checklist: ChecklistItem[];
-  rotulos: Record<string, string>;
   diagnostico: Partial<Diagnosis>;
   concomitantes: Concomitants;
   revisao_registro: number;

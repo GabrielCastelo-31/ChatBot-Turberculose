@@ -2,7 +2,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Callable, Iterable, Protocol
 from uuid import UUID
 from ..domain.atendimento import (
     FIELD_KEYS,
@@ -14,6 +13,7 @@ from ..domain.atendimento import (
 )
 from ..domain.concomitants import EMPTY_CONCOMITANTS
 from ..domain.strategy import RoteiroSpec, RoteiroStrategy, build_strategy
+from .ports import CmedCatalog, Repository, RoteiroCatalog
 
 DEFAULT_DISEASE = "tb"
 
@@ -31,36 +31,7 @@ class WriteRequest:
         return cls(key, digest)
 
 
-class Repository(Protocol):
-    def create(self, record: dict, request_id=None) -> dict: ...
-    def get(self, key: str) -> dict: ...
-    def list(self) -> list[dict]: ...
-    def change(self, key: str, apply: Callable[[dict], dict], request_id=None, *, correction=None) -> dict: ...
-    def corrections(self, key: str) -> list[dict]: ...
-
-
-class RoteiroCatalog(Protocol):
-    def get(self, roteiro_id: str) -> RoteiroSpec: ...
-    def get_vigente(self, doenca_codigo: str | None = None) -> RoteiroSpec: ...
-
-
-class MemoryRoteiroCatalog:
-    """Adaptador em memória de catálogo de roteiros para testes e composição isolada."""
-
-    def __init__(self, specs: Iterable[RoteiroSpec]):
-        self._by_id = {spec.id: spec for spec in specs}
-
-    def get(self, roteiro_id: str) -> RoteiroSpec:
-        return self._by_id[roteiro_id]
-
-    def get_vigente(self, doenca_codigo: str | None = None) -> RoteiroSpec:
-        for spec in self._by_id.values():
-            if spec.status == "publicado" and (doenca_codigo is None or spec.doenca_codigo == doenca_codigo):
-                return spec
-        raise InputError("Roteiro vigente não encontrado para a doença informada.")
-
-
-class CachedRoteiroCatalog:
+class CachedRoteiroCatalog(RoteiroCatalog):
     """Decorator que cacheia em memória apenas versões publicadas (imutáveis) de roteiros."""
 
     def __init__(self, inner: RoteiroCatalog):
@@ -84,7 +55,12 @@ class CachedRoteiroCatalog:
 
 
 def opening_metadata(spec: RoteiroSpec) -> dict:
-    return {"doenca": spec.doenca_codigo, "esquemas": spec.opening_regimens(), **spec.metadata_payload()}
+    return {
+        "codigo": spec.id,
+        "doenca": spec.doenca_codigo,
+        "esquemas": spec.opening_regimens(),
+        **spec.metadata_payload(),
+    }
 
 
 def opening_options(catalog: RoteiroCatalog, doenca: str | None = None) -> dict:
@@ -92,12 +68,23 @@ def opening_options(catalog: RoteiroCatalog, doenca: str | None = None) -> dict:
     return opening_metadata(catalog.get_vigente(code))
 
 
+def roteiro_metadata(catalog: RoteiroCatalog, roteiro_id: str) -> dict:
+    code = text_value(roteiro_id, "Roteiro", 64)
+    return opening_metadata(catalog.get(code))
+
+
 class Atendimento:
     """Facade dos casos de uso do atendimento farmacêutico."""
 
-    def __init__(self, repository: Repository, catalog: RoteiroCatalog):
+    def __init__(
+        self,
+        repository: Repository,
+        catalog: RoteiroCatalog,
+        cmed: CmedCatalog | None = None,
+    ):
         self.repo = repository
         self.catalog = catalog
+        self.cmed = cmed
 
     def _strategy(self, roteiro_id: str) -> RoteiroStrategy:
         return build_strategy(self.catalog.get(roteiro_id))
@@ -110,8 +97,41 @@ class Atendimento:
             **active.describe(record),
         }
 
+    def _enrich_concomitants(self, concomitants: dict) -> dict:
+        if self.cmed is None:
+            return concomitants
+        enriched_items = []
+        for item in concomitants["itens"]:
+            resolved = (
+                self.cmed.resolve_term(item["entrada_original"])
+                if item["categoria"] == "medicamento"
+                else None
+            )
+            enriched_items.append(
+                {
+                    **item,
+                    "catalogo": (
+                        {
+                            "termo": resolved["termo"],
+                            "tipo_termo": resolved["tipo_termo"],
+                            "principio_ativo": resolved["principio_ativo"],
+                            "origem": resolved["origem"],
+                        }
+                        if resolved
+                        else None
+                    ),
+                }
+            )
+        return {**concomitants, "itens": enriched_items}
+
     def opening_options(self, doenca: str | None = None) -> dict:
         return opening_options(self.catalog, doenca)
+
+    def stage_context(self, key: str, step: str) -> dict:
+        """Retorna exclusivamente campos e opções necessários para uma etapa específica."""
+        record = self.repo.get(key)
+        active = self._strategy(record["roteiro"])
+        return {"etapa": step, **active.describe(record, step=step)}
 
     def list(self) -> list[dict]:
         return self.repo.list()
@@ -167,18 +187,22 @@ class Atendimento:
             spec = self.catalog.get(before["roteiro"])
             strategy = build_strategy(spec)
             merged = {**before, **payload}
-            for field in ("documentos", "prescricao", "diagnostico"):
+            route_changed = "tipo" in payload and payload["tipo"] != before["tipo"]
+            for field in ("documentos", "prescricao"):
                 if isinstance(payload.get(field), dict):
                     merged[field] = {**before[field], **payload[field]}
-            if merged["tipo"] != before["tipo"]:
+            if route_changed:
                 if "esquema" not in payload:
                     merged["esquema"] = ""
-                if "diagnostico" not in payload:
-                    merged["diagnostico"] = {}
+                raw_diag = payload.get("diagnostico", {})
+                merged["diagnostico"] = dict(raw_diag) if isinstance(raw_diag, dict) else raw_diag
+            elif isinstance(payload.get("diagnostico"), dict):
+                merged["diagnostico"] = {**before["diagnostico"], **payload["diagnostico"]}
             if "diagnostico" in payload:
                 merged["diagnostico"] = strategy.normalize_field("diagnostico", merged["diagnostico"], merged)
             if "concomitantes" in payload:
-                merged["concomitantes"] = strategy.normalize_field("concomitantes", merged["concomitantes"], merged)
+                normalized_conc = strategy.normalize_field("concomitantes", merged["concomitantes"], merged)
+                merged["concomitantes"] = self._enrich_concomitants(normalized_conc)
             merged.update(
                 normalize(
                     {k: merged[k] for k in FIELD_KEYS},

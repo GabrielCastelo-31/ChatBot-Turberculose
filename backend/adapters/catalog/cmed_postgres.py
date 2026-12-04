@@ -8,19 +8,15 @@ import argparse
 import logging
 import os
 from pathlib import Path
-from typing import Protocol
 from sqlalchemy import case, create_engine, func, select
 from sqlalchemy.dialects.postgresql import insert
+from ...application.ports import CmedCatalog
 from ...domain.medicine_names import search_key
 from ..persistence.schema import catalogo_apresentacao, catalogo_termo
 from .cmed_curated import canonical_principle_key
 from .cmed_parser import read_csv
 
 LOGGER = logging.getLogger(__name__)
-
-
-class CmedCatalog(Protocol):
-    def search(self, phrase: str) -> dict: ...
 
 
 def import_catalog(engine, path: Path) -> dict:
@@ -210,12 +206,16 @@ def search_catalog(engine, phrase: str, *, limit: int = 15) -> dict:
         }
 
 
-class PostgresCmedCatalog:
+class PostgresCmedCatalog(CmedCatalog):
     def __init__(self, engine):
         self.engine = engine
 
     def search(self, phrase: str) -> dict:
         return search_catalog(self.engine, phrase)
+
+    def resolve_term(self, phrase: str) -> dict | None:
+        with self.engine.connect() as conn:
+            return resolve_term(conn, phrase)
 
 
 def _cli_csv_path(raw: Path) -> Path:

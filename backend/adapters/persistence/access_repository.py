@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
+from ...application.ports import AccessRepository
 from ...domain.access import (
     ADMIN_ROLES,
     CLINICAL_ROLES,
@@ -48,7 +49,7 @@ def require_approved(conn, actor: Professional, roles: set[str] | frozenset[str]
     return current
 
 
-class PostgresAccessRepository:
+class PostgresAccessRepository(AccessRepository):
     """Persistência PostgreSQL para contas profissionais, sessões JWT e eventos administrativos."""
 
     def __init__(self, engine):

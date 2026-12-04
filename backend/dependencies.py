@@ -43,7 +43,11 @@ ClinicalUserDep = Annotated[Professional, Depends(clinical_user)]
 
 
 def care_service(request: Request, actor: ClinicalUserDep) -> Atendimento:
-    return Atendimento(PostgresRepository(request.app.state.engine, actor), request.app.state.catalog)
+    return Atendimento(
+        PostgresRepository(request.app.state.engine, actor),
+        request.app.state.catalog,
+        request.app.state.cmed,
+    )
 
 
 CareServiceDep = Annotated[Atendimento, Depends(care_service)]

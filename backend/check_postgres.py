@@ -15,9 +15,11 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
+from .adapters.auth.authx import privacy_policy_from_env
+from .adapters.auth.password import Argon2PasswordHasher
 from .adapters.catalog.cmed_postgres import import_catalog
 from .adapters.persistence.access_repository import PostgresAccessRepository
-from .domain.access import AccessService, PrivacyPolicy
+from .application.access import AccessService
 
 
 class Client:
@@ -71,7 +73,8 @@ class Client:
 def verify_migrations(engine):
     config = Config(str(Path(__file__).with_name("alembic.ini")))
     legacy = uuid4()
-    command.downgrade(config, "0004")
+    command.downgrade(config, "base")
+    command.upgrade(config, "0001")
     with engine.begin() as conn:
         conn.execute(text("""
             INSERT INTO atendimento (codigo_publico, roteiro_versao_id, tipo, situacao, esquema, etapa, idade)
@@ -81,42 +84,69 @@ def verify_migrations(engine):
             INSERT INTO checklist (atendimento_id, tipo, estado)
             SELECT id, 'foto', 'presente' FROM atendimento WHERE codigo_publico = :id
         """), {"id": legacy})
-    command.upgrade(config, "0005")
     with engine.connect() as conn:
         original = conn.execute(text("""
             SELECT definicao, fonte_referencia FROM roteiro_versao WHERE codigo = 'tb-v1'
         """)).one()
+        original_etapas = [
+            dict(row)
+            for row in conn.execute(text("""
+                SELECT re.codigo, re.campos
+                FROM roteiro_etapa re
+                JOIN roteiro_versao rv ON rv.id = re.roteiro_versao_id
+                WHERE rv.codigo = 'tb-v1'
+                ORDER BY re.ordem
+            """)).mappings()
+        ]
     command.upgrade(config, "head")
-    command.downgrade(config, "0004")
+    command.downgrade(config, "0001")
     command.upgrade(config, "head")
     with engine.connect() as conn:
         assert conn.execute(text("""
             SELECT definicao, fonte_referencia FROM roteiro_versao WHERE codigo = 'tb-v1' AND status = 'arquivado'
         """)).one() == original
+        etapas_v1 = [
+            dict(row)
+            for row in conn.execute(text("""
+                SELECT re.codigo, re.campos
+                FROM roteiro_etapa re
+                JOIN roteiro_versao rv ON rv.id = re.roteiro_versao_id
+                WHERE rv.codigo = 'tb-v1'
+                ORDER BY re.ordem
+            """)).mappings()
+        ]
+        assert etapas_v1 == original_etapas
         assert conn.execute(
             text("SELECT idade, unidade_id FROM atendimento WHERE codigo_publico = :id"),
             {"id": legacy},
         ).one() == (41, None)
         v2_def = conn.scalar(text("SELECT definicao FROM roteiro_versao WHERE codigo = 'tb-v2'"))
+        assert "etapas" not in v2_def
         assert "diagnostico" in v2_def and "concomitantes" in v2_def
         assert "1X_DIA" in v2_def["concomitantes"]["frequencias"]
         for version in ("tb-v1", "tb-v2"):
             for stmt in (
                 "UPDATE roteiro_versao SET definicao = '{}'::jsonb WHERE codigo = :version",
                 "DELETE FROM roteiro_versao WHERE codigo = :version",
+                "UPDATE roteiro_etapa SET rotulo = 'Alterado' WHERE roteiro_versao_id = (SELECT id FROM roteiro_versao WHERE codigo = :version)",
+                "DELETE FROM roteiro_etapa WHERE roteiro_versao_id = (SELECT id FROM roteiro_versao WHERE codigo = :version)",
             ):
                 try:
                     with conn.begin_nested():
                         conn.execute(text(stmt), {"version": version})
                 except ProgrammingError as exc:
-                    assert "imutável" in str(exc) or "removido" in str(exc)
+                    assert "imutável" in str(exc) or "imutáveis" in str(exc) or "removido" in str(exc)
                 else:
                     raise AssertionError("Versão publicada ou arquivada alterada.")
     return legacy
 
 
 def verify_accounts(engine, legacy, password):
-    access = AccessService(PostgresAccessRepository(engine), PrivacyPolicy.configured())
+    access = AccessService(
+        PostgresAccessRepository(engine),
+        privacy_policy_from_env(),
+        hasher=Argon2PasswordHasher(),
+    )
     access.add_unit("norte", "Unidade Norte")
     access.add_unit("sul", "Unidade Sul")
     master_profile = access.bootstrap("integracao.mestre", password, "norte")
@@ -190,7 +220,9 @@ def verify_accounts(engine, legacy, password):
     historical = worker.request("atendimentos/" + legacy.hex)
     assert historical["roteiro"] == "tb-v1" and historical["idade"] == 41
     assert historical["documentos"]["foto"] == "presente"
-    assert [step["codigo"] for step in historical["etapas"]] == ["dados", "documentos", "prescricao", "revisao"]
+    assert "etapas" not in historical and "rotulos" not in historical and "checklist" not in historical
+    v1_meta = worker.request("roteiro/tb-v1")
+    assert [step["codigo"] for step in v1_meta["etapas"]] == ["dados", "documentos", "prescricao", "revisao"]
     return worker, south, master, accounts
 
 
@@ -228,6 +260,7 @@ def verify_cmed(engine, source, worker):
 
 def verify_care(worker, south, presentation, password):
     catalog = worker.request("roteiro")
+    assert catalog["codigo"] == "tb-v2"
     assert set(catalog["esquemas"]) == {"tb", "iltb"}
     assert [e["codigo"] for e in catalog["etapas"]] == [
         "dados", "diagnostico", "documentos", "prescricao", "concomitantes", "revisao",
@@ -251,7 +284,12 @@ def verify_care(worker, south, presentation, password):
     worker.request(path, "PATCH", {"documentos": {"foto": "ausente"}}, 400)
     worker.request(path, "PATCH", {"idade": 41, "peso": -1}, 400)
     assert worker.request(path) == visit
-    worker.request(path, "PATCH", {"idade": 35, "etapa": "diagnostico"})
+    worker.request(path, "PATCH", {"idade": 35, "peso": 72.5, "etapa": "diagnostico"})
+    at_diag = worker.request(path)
+    assert at_diag["peso"] == 72.5
+    assert set(at_diag["opcoes"]) == {"diagnostico", "diagnostico_meta", "perfil_revisao"}
+    dados_ctx = worker.request(path + "/etapas/dados")
+    assert dados_ctx["etapa"] == "dados" and "tipos" in dados_ctx["opcoes"]
     worker.request(
         path,
         "PATCH",
@@ -399,6 +437,7 @@ def verify_constraints(engine, public_id):
         for stmt in (
             "UPDATE medicamento SET horario_prescrito = '25:99' WHERE atendimento_id = :id",
             "UPDATE atendimento SET roteiro_versao_id = 999999 WHERE id = :id",
+            "UPDATE atendimento SET etapa = 'etapa_inexistente' WHERE id = :id",
         ):
             try:
                 with conn.begin_nested():
@@ -415,7 +454,7 @@ def main():
     parser.add_argument("--cmed", type=Path)
     args = parser.parse_args()
     url = os.environ["DATABASE_URL"]
-    policy = PrivacyPolicy.configured()
+    policy = privacy_policy_from_env()
     if make_url(url).database != "atendimento_ci" or not policy or policy.versao != "ci":
         raise SystemExit("Execute apenas no banco descartável de compose.ci.yaml.")
     engine = create_engine(url, hide_parameters=True)

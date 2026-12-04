@@ -4,8 +4,10 @@ import os
 from getpass import getpass
 from uuid import UUID
 from sqlalchemy import create_engine
+from ..adapters.auth.password import Argon2PasswordHasher
 from ..adapters.persistence.access_repository import PostgresAccessRepository
-from ..domain.access import AccessError, AccessService
+from ..application.access import AccessService
+from ..domain.access import AccessError
 from ..domain.atendimento import ConflictError, InputError
 
 
@@ -24,7 +26,7 @@ def main():
     legacy.add_argument("login_mestre")
     args = parser.parse_args()
     engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
-    access = AccessService(PostgresAccessRepository(engine), None)
+    access = AccessService(PostgresAccessRepository(engine), None, hasher=Argon2PasswordHasher())
     try:
         if args.command == "unidade":
             access.add_unit(args.codigo, args.nome)

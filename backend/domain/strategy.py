@@ -1,7 +1,7 @@
 """Motor de roteiros versionados: especificações imutáveis, State, Strategy e Factory."""
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Protocol
-from .atendimento import InputError
+from .atendimento import InputError, text_value
 from .concomitants import CONCOMITANT_OPTIONS, normalize_concomitants
 from .rules import (
     Achado,
@@ -20,6 +20,15 @@ class EtapaSpec:
     campos: tuple[str, ...]
     permite_rag: bool = False
     descricao: str = ""
+
+    def to_payload(self) -> dict:
+        return {
+            "codigo": self.codigo,
+            "rotulo": self.rotulo,
+            "descricao": self.descricao,
+            "campos": list(self.campos),
+            "permite_rag": self.permite_rag,
+        }
 
 
 @dataclass(frozen=True)
@@ -58,16 +67,7 @@ class RoteiroSpec:
 
     def metadata_payload(self) -> dict:
         return {
-            "etapas": [
-                {
-                    "codigo": e.codigo,
-                    "rotulo": e.rotulo,
-                    "descricao": e.descricao,
-                    "campos": list(e.campos),
-                    "permite_rag": e.permite_rag,
-                }
-                for e in self.etapas
-            ],
+            "etapas": [e.to_payload() for e in self.etapas],
             "checklist": [{"codigo": k, "rotulo": v} for k, v in self.checklist],
             "rotulos": {
                 **self.rotulos,
@@ -79,15 +79,20 @@ class RoteiroSpec:
     @classmethod
     def from_record(cls, row: dict, etapas_rows: list[dict] | None = None) -> "RoteiroSpec":
         definicao = row["definicao"]
-        etapas_por_codigo = {item["codigo"]: item for item in definicao["etapas"]}
+        etapas_json = definicao.get("etapas") or []
+        etapas_por_codigo = {item["codigo"]: item for item in etapas_json}
         if etapas_rows:
             etapas = tuple(
                 EtapaSpec(
                     codigo=e["codigo"],
                     rotulo=e.get("rotulo") or etapas_por_codigo[e["codigo"]]["rotulo"],
-                    campos=tuple(etapas_por_codigo[e["codigo"]]["campos"]),
+                    campos=tuple(
+                        e["campos"]
+                        if "campos" in e and e["campos"] is not None
+                        else etapas_por_codigo[e["codigo"]]["campos"]
+                    ),
                     permite_rag=bool(e["permite_rag"]),
-                    descricao=e.get("descricao", etapas_por_codigo[e["codigo"]].get("descricao", "")),
+                    descricao=e.get("descricao", etapas_por_codigo.get(e["codigo"], {}).get("descricao", "")),
                 )
                 for e in etapas_rows
             )
@@ -100,7 +105,7 @@ class RoteiroSpec:
                     permite_rag=bool(e.get("permite_rag", False)),
                     descricao=e.get("descricao", ""),
                 )
-                for e in definicao["etapas"]
+                for e in etapas_json
             )
         return cls(
             id=str(row.get("codigo") or row["id"]),
@@ -138,8 +143,13 @@ class StepState:
     def fields(self) -> list[str]:
         return list(self.spec.campos)
 
+    @property
+    def next_step(self) -> str | None:
+        return self.all_steps[self.index + 1] if self.index + 1 < len(self.all_steps) else None
+
     def allowed_actions(self) -> list[str]:
-        return list(self.all_steps)
+        """Retorna exclusivamente as transições permitidas por PATCH a partir desta etapa."""
+        return list(self.all_steps[self.index:])
 
     def validate_transition(self, change: dict, target_step: str) -> None:
         if set(change) - {"etapa"} - set(self.spec.campos):
@@ -148,18 +158,57 @@ class StepState:
             raise InputError("Transição de etapa indisponível.")
 
 
-class RoteiroStrategy(Protocol):
+class RoteiroStrategy(ABC):
+    """Interface explícita (Strategy) para motores de execução de roteiros clínicos."""
+
     spec: RoteiroSpec
 
-    def describe(self, record: dict) -> dict: ...
+    @abstractmethod
+    def describe(self, record: dict, *, step: str | None = None) -> dict: ...
+
+    @abstractmethod
     def normalize_field(self, field: str, value, merged: dict): ...
+
+    @abstractmethod
     def validate(self, before: dict, change: dict, after: dict) -> None: ...
+
+    @abstractmethod
     def validate_correction(self, before: dict, step: str, change: dict, after: dict) -> None: ...
+
+    @abstractmethod
     def evaluate(self, record: dict) -> list[Achado]: ...
+
+    @abstractmethod
     def review(self, record: dict) -> dict[str, list[str]]: ...
 
 
-class DeclarativeStrategy:
+def _normalize_generic_diagnosis(value) -> dict:
+    if not isinstance(value, dict) or len(value) > 30:
+        raise InputError("Dados do diagnóstico inválidos.")
+    cleaned: dict = {}
+    for raw_key, item in value.items():
+        key = text_value(raw_key, "Campo de diagnóstico", 64)
+        if not key:
+            raise InputError("Dados do diagnóstico inválidos.")
+        if isinstance(item, str):
+            cleaned[key] = text_value(item, f"Diagnóstico ({key})", 200)
+        elif isinstance(item, (bool, int, float)) or item is None:
+            cleaned[key] = item
+        elif isinstance(item, list) and len(item) <= 30:
+            cleaned[key] = [
+                text_value(entry, f"Diagnóstico ({key})", 120)
+                if isinstance(entry, str)
+                else entry
+                for entry in item
+            ]
+            if any(not isinstance(entry, (str, bool, int, float)) for entry in cleaned[key]):
+                raise InputError("Dados do diagnóstico inválidos.")
+        else:
+            raise InputError("Dados do diagnóstico inválidos.")
+    return cleaned
+
+
+class DeclarativeStrategy(RoteiroStrategy):
     """Estratégia base dirigida pela definição versionada do roteiro (Strategy + State)."""
 
     def __init__(self, spec: RoteiroSpec):
@@ -190,35 +239,48 @@ class DeclarativeStrategy:
             raise InputError("Etapa indisponível no roteiro.")
         return state
 
+    def _allowed_kinds(self, record: dict) -> list[str]:
+        kind = record["tipo"]
+        locked = self.spec.travar_percurso_apos_transcricao and record["transcrita"]
+        return [kind] if locked else list(self.spec.percursos)
+
     def normalize_field(self, field: str, value, merged: dict):
         if field == "concomitantes":
             return normalize_concomitants(value)
         if field == "diagnostico":
-            if not isinstance(value, dict):
-                raise InputError("Dados do diagnóstico inválidos.")
-            return value
+            return _normalize_generic_diagnosis(value)
         return value
 
-    def describe(self, record: dict) -> dict:
-        state = self._state_for(record["etapa"])
+    def describe(self, record: dict, *, step: str | None = None) -> dict:
+        """Retorna apenas os dados e opções necessários para a etapa solicitada/atual."""
+        state = self._state_for(step or record["etapa"])
         kind = record["tipo"]
-        locked = self.spec.travar_percurso_apos_transcricao and record["transcrita"]
-        tipos = [kind] if locked else list(self.spec.percursos)
-        med_names = self.spec.medicamentos.get(kind, ())
-        opcoes: dict = {
-            "esquemas": list(self.spec.esquemas.get(kind, ())),
-            "esquemas_por_percurso": self.spec.opening_regimens(),
-            "medicamentos": {n: list(self.spec.concentracoes.get(n, ())) for n in med_names},
-            "formas": list(self.spec.formas),
-            "tipos": tipos,
-        }
-        if "concomitantes" in self._states:
+        fields = set(state.fields)
+        opcoes: dict = {}
+
+        if fields & {"tipo", "esquema"}:
+            tipos = self._allowed_kinds(record)
+            opcoes["tipos"] = tipos
+            opcoes["esquemas"] = list(self.spec.esquemas.get(kind, ()))
+            opcoes["esquemas_por_percurso"] = {
+                percurso: list(self.spec.esquemas.get(percurso, ()))
+                for percurso in tipos
+            }
+        if "documentos" in fields:
+            opcoes["checklist"] = [{"codigo": k, "rotulo": v} for k, v in self.spec.checklist]
+        if "prescricao" in fields:
+            med_names = self.spec.medicamentos.get(kind, ())
+            opcoes["medicamentos"] = {n: list(self.spec.concentracoes.get(n, ())) for n in med_names}
+            opcoes["formas"] = list(self.spec.formas)
+        if "concomitantes" in fields:
             opcoes["concomitantes"] = {**CONCOMITANT_OPTIONS, **self.spec.concomitantes}
+
         return {
+            "etapa_atual": state.spec.to_payload(),
+            "proxima_etapa": state.next_step,
             "campos": state.fields,
             "acoes": state.allowed_actions(),
             "opcoes": opcoes,
-            **self.spec.metadata_payload(),
         }
 
     def validate(self, before: dict, change: dict, after: dict) -> None:
@@ -233,8 +295,7 @@ class DeclarativeStrategy:
         self._validate_content(before, after)
 
     def _validate_content(self, before: dict, after: dict) -> None:
-        allowed = self.describe(before)
-        if after["tipo"] not in allowed["opcoes"]["tipos"]:
+        if after["tipo"] not in self._allowed_kinds(before):
             raise InputError("Mudança de percurso após transcrição requer definição farmacêutica.")
         regimens = self.spec.esquemas.get(after["tipo"], ())
         if after["esquema"] and after["esquema"] not in regimens:
