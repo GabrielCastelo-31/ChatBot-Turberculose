@@ -38,7 +38,7 @@ Orquestrar o ambiente local com **Docker Compose** (`compose.yaml` com volume no
 ### Negativas
 
 - **NEG-001**: Exige disciplina nas regras de build e CI (`working-directory`, `cache-dependency-path`, `paths-ignore`) para não misturar ferramentas Python e Node nem disparar builds desnecessários.
-- **NEG-002**: O uso de Docker como pré-requisito para a stack integrada adiciona consumo local de CPU/RAM e exige atenção à compatibilidade de versões locais de Python (3.12) e Node (22) quando testes são rodados fora de contêiner.
+- **NEG-002**: O uso de Docker como pré-requisito para a stack integrada adiciona consumo local de CPU/RAM e exige atenção à compatibilidade de versões locais de Python (3.14) e Node (22) quando testes são rodados fora de contêiner.
 - **NEG-003**: Conforme novos componentes entrarem (`rag/`), o tempo de build integrado aumentará se o cache de camadas (`docker buildx bake`) não for mantido por target.
 
 ## Alternativas Consideradas
@@ -50,7 +50,7 @@ Orquestrar o ambiente local com **Docker Compose** (`compose.yaml` com volume no
 
 ### Execução local sem contêineres (serviços instalados diretamente no sistema operacional)
 
-- **ALT-003**: **Description**: Exigir instalação nativa de PostgreSQL 16 + extensão `pgvector`, Nginx, Python 3.12 e Node 22 diretamente na máquina de cada desenvolvedor.
+- **ALT-003**: **Description**: Exigir instalação nativa de PostgreSQL 16 + extensão `pgvector`, Nginx, Python 3.14 e Node 22 diretamente na máquina de cada desenvolvedor.
 - **ALT-004**: **Rejection Reason**: Gera divergências de versão de banco/extensão entre máquinas Linux, macOS e Windows e dificulta garantir a paridade com a stack de integração executada no GitHub Actions.
 
 ## Notas de Implementação
