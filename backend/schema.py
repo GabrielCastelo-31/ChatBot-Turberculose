@@ -82,6 +82,16 @@ atendimento = Table(
     Column("codigo_publico", UUID(as_uuid=True), nullable=False, unique=True),
     Column("criado_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("roteiro_versao_id", BigInteger, ForeignKey("roteiro_versao.id"), nullable=False),
+    Column("unidade_id", Text, ForeignKey("unidade.codigo")),
+    Column("criado_por", UUID(as_uuid=True), ForeignKey("conta_profissional.id")),
+    Column("requisicao_criacao", UUID(as_uuid=True)),
+    Column("assinatura_criacao", Text),
+    Column("revisao_registro", Integer, nullable=False, server_default=text("0")),
+    Column("diagnostico", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("estado_concomitantes", Text, nullable=False, server_default=text("'nao_informado'")),
+    CheckConstraint("estado_concomitantes IN ('nao_informado', 'nao_usa', 'em_uso')"),
+    Index("atendimento_unidade_criado", "unidade_id", "criado_em"),
+    Index("atendimento_requisicao_criacao", "unidade_id", "criado_por", "requisicao_criacao", unique=True),
     Column("tipo", Text, nullable=False),
     Column("situacao", Text, nullable=False),
     Column("esquema", String(120), nullable=False),
@@ -156,11 +166,123 @@ evento = Table(
     Column("ator", Text, nullable=False),
     Column("unidade", Text, nullable=False),
     Column("requisicao", UUID(as_uuid=True)),
+    Column("conta_id", UUID(as_uuid=True), ForeignKey("conta_profissional.id")),
+    Column("unidade_id", Text, ForeignKey("unidade.codigo")),
+    Column("alteracao", JSONB),
+    Column("assinatura", Text),
     Index(
         "evento_requisicao",
         "atendimento_id",
+        "conta_id",
         "requisicao",
         unique=True,
         postgresql_where=text("requisicao IS NOT NULL"),
     ),
+)
+
+unidade = Table(
+    "unidade",
+    metadata,
+    Column("codigo", Text, primary_key=True),
+    Column("nome", Text, nullable=False),
+    CheckConstraint("codigo ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"),
+)
+
+conta_profissional = Table(
+    "conta_profissional",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("login", Text, nullable=False, unique=True),
+    Column("unidade_id", Text, ForeignKey("unidade.codigo"), nullable=False),
+    Column("senha_hash", Text, nullable=False),
+    Column("papel", Text, nullable=False),
+    Column("estado", Text, nullable=False),
+    Column("politica_lida", Text),
+    Column("falhas", Integer, nullable=False, server_default=text("0")),
+    Column("bloqueado_ate", DateTime(timezone=True)),
+    Column("criado_em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("papel IN ('farmaceutico', 'admin', 'admin_mestre')"),
+    CheckConstraint("estado IN ('pendente', 'aprovada', 'rejeitada', 'revogada')"),
+    Index("conta_unidade_estado", "unidade_id", "estado"),
+)
+
+sessao_profissional = Table(
+    "sessao_profissional",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("conta_id", UUID(as_uuid=True), ForeignKey("conta_profissional.id", ondelete="CASCADE"), nullable=False),
+    Column("refresh_jti", Text, nullable=False),
+    Column("expira_em", DateTime(timezone=True), nullable=False),
+    Index("sessao_conta", "conta_id"),
+    Index("sessao_expiracao", "expira_em"),
+)
+
+evento_conta = Table(
+    "evento_conta",
+    metadata,
+    Column("id", BigInteger, Identity(always=True), primary_key=True),
+    Column("conta_id", UUID(as_uuid=True), ForeignKey("conta_profissional.id"), nullable=False),
+    Column("autor_id", UUID(as_uuid=True), ForeignKey("conta_profissional.id")),
+    Column("unidade_id", Text, ForeignKey("unidade.codigo"), nullable=False),
+    Column("acao", Text, nullable=False),
+    Column("alteracao", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("em", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Index("evento_conta_alvo", "conta_id", "id"),
+)
+
+cmed_substancia = Table(
+    "cmed_substancia",
+    metadata,
+    Column("chave", Text, primary_key=True),
+    Column("nome", Text, nullable=False),
+    Column("principio", Text, nullable=False),
+)
+
+cmed_produto = Table(
+    "cmed_produto",
+    metadata,
+    Column("id", BigInteger, Identity(always=True), primary_key=True),
+    Column("chave", Text, nullable=False, unique=True),
+    Column("nome", Text, nullable=False),
+    Column("tipo", Text, nullable=False),
+    Column("nome_busca", Text, nullable=False),
+    Column("substancias_busca", Text, nullable=False),
+    Column("texto_busca", Text, nullable=False),
+    Index("cmed_produto_trigrama", "texto_busca", postgresql_using="gin",
+          postgresql_ops={"texto_busca": "gin_trgm_ops"}),
+)
+
+cmed_produto_substancia = Table(
+    "cmed_produto_substancia",
+    metadata,
+    Column("produto_id", BigInteger, ForeignKey("cmed_produto.id"), primary_key=True),
+    Column("ordem", Integer, primary_key=True),
+    Column("substancia_chave", Text, ForeignKey("cmed_substancia.chave"), nullable=False),
+    CheckConstraint("ordem > 0"),
+)
+
+cmed_apresentacao = Table(
+    "cmed_apresentacao",
+    metadata,
+    Column("id", BigInteger, Identity(always=True), primary_key=True),
+    Column("produto_id", BigInteger, ForeignKey("cmed_produto.id"), nullable=False),
+    Column("chave", Text, nullable=False, unique=True),
+    Column("concentracao", Text, nullable=False),
+    Column("forma", Text, nullable=False),
+    Column("via", Text, nullable=False),
+    Column("comercializada", Boolean, nullable=False),
+    Column("hospitalar", Boolean, nullable=False),
+    Column("ativa", Boolean, nullable=False),
+    Column("fontes", JSONB, nullable=False),
+    Index("cmed_apresentacao_produto", "produto_id"),
+)
+
+concomitante = Table(
+    "concomitante",
+    metadata,
+    Column("atendimento_id", BigInteger, ForeignKey("atendimento.id"), primary_key=True),
+    Column("posicao", Integer, primary_key=True),
+    Column("apresentacao_id", BigInteger, ForeignKey("cmed_apresentacao.id")),
+    Column("registro", JSONB, nullable=False),
+    CheckConstraint("posicao BETWEEN 1 AND 40"),
 )
