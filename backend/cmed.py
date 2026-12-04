@@ -218,14 +218,26 @@ class PostgresCmedCatalog:
         return search_catalog(self.engine, phrase)
 
 
+def _cli_csv_path(raw: Path) -> Path:
+    """Valida o CSV informado pelo operador na CLI antes de abri-lo."""
+    try:
+        path = raw.expanduser().resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise SystemExit(f"Arquivo CMED não encontrado: {raw}") from exc
+    if not path.is_file():
+        raise SystemExit(f"O caminho informado não é um arquivo regular: {raw}")
+    return path
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arquivo", type=Path)
     args = parser.parse_args()
+    source = _cli_csv_path(args.arquivo)
     engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
     try:
-        result = import_catalog(engine, args.arquivo)
+        result = import_catalog(engine, source)
         print(", ".join(f"{label}={n}" for label, n in result.items()))
     finally:
         engine.dispose()

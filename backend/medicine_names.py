@@ -43,8 +43,10 @@ SALT_SUFFIX_RE = re.compile(
     r")$"
 )
 
+# Aplicada apenas a chaves de ``search_key`` (tokens alfanuméricos separados por um único espaço);
+# espaços literais evitam quantificadores sobrepostos e backtracking super-linear.
 DOSE_SUFFIX_RE = re.compile(
-    r"\s+\d+(?:\s+\d+)?\s*(?:mcg|mg|g|ui|mui|meq|mmol|ml|l|u)(?:\s+(?:ml|g|l|dose))?$"
+    r" \d+(?: \d+)? ?(?:mcg|mg|g|ui|mui|meq|mmol|ml|l|u)(?: (?:ml|g|l|dose))?$"
 )
 
 # Equivalências nominais explícitas adicionais. A composição original CMED permanece visível.
@@ -87,7 +89,8 @@ def principle_key(name: str) -> str:
 def extract_principles(name: str) -> list[str]:
     """Extrai radicais normalizados de medicamentos simples ou associações separadas por '+'."""
     found: list[str] = []
-    for part in re.split(r"\s*[+;]\s*", name or ""):
+    # ``principle_key`` normaliza espaços via ``search_key``; não é preciso consumi-los no split.
+    for part in re.split(r"[+;]", name or ""):
         radical = principle_key(part)
         if radical and radical not in found:
             found.append(radical)

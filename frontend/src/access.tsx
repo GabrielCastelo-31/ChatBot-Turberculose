@@ -588,7 +588,7 @@ export function AccessGate({ children }: { children: (expired: () => void) => Re
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([api<Professional>("auth/sessao"), api<{ politica: Privacy | null }>("auth/privacidade")]).then(
+    void Promise.allSettled([api<Professional>("auth/sessao"), api<{ politica: Privacy | null }>("auth/privacidade")]).then(
       ([session, privacy]) => {
         if (!active) return;
         const loadedPolicy = privacy.status === "fulfilled" ? privacy.value.politica : null;

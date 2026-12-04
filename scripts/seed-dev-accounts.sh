@@ -5,14 +5,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENV_FILE="$ROOT_DIR/.env"
 
-if [ -f "$ENV_FILE" ]; then
+if [[ -f "$ENV_FILE" ]]; then
   set -a
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
 fi
 
-if [ "${TB_HTTP_LOCAL:-0}" != "1" ]; then
+if [[ "${TB_HTTP_LOCAL:-0}" != "1" ]]; then
   echo "seed-dev-accounts: ignorado (TB_HTTP_LOCAL != 1)." >&2
   exit 0
 fi
@@ -44,7 +44,7 @@ trap 'rm -f "$COOKIE_JAR"' EXIT
 POLICY_VERSION="$(curl -fsS "$API_BASE/auth/privacidade" | \
   python3 -c 'import json,sys; p=json.load(sys.stdin).get("politica"); print(p["versao"] if p else "")')"
 
-if [ -z "$POLICY_VERSION" ]; then
+if [[ -z "$POLICY_VERSION" ]]; then
   echo "seed-dev-accounts: TB_POLITICA_PRIVACIDADE não configurada no backend." >&2
   exit 1
 fi
@@ -91,7 +91,7 @@ for item in json.load(sys.stdin):
         print(item["id"])
         break
 ' "$target_login")"
-  if [ -z "$account_id" ]; then
+  if [[ -z "$account_id" ]]; then
     echo "seed-dev-accounts: conta $target_login não encontrada." >&2
     exit 1
   fi
@@ -99,7 +99,7 @@ for item in json.load(sys.stdin):
     -H "Content-Type: application/json" \
     -H "X-CSRF-TOKEN: $CSRF_ACCESS" \
     -d '{"acao":"aprovar"}'
-  if [ "$target_role" = "admin" ]; then
+  if [[ "$target_role" = "admin" ]]; then
     curl -fsS -o /dev/null -b "$COOKIE_JAR" -X POST "$API_BASE/admin/contas/$account_id" \
       -H "Content-Type: application/json" \
       -H "X-CSRF-TOKEN: $CSRF_ACCESS" \

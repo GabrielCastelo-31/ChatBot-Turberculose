@@ -130,7 +130,9 @@ def read_csv(path: Path) -> ParsedCatalog:
     presentations_by_key: dict[tuple[str, str, str, str], dict] = {}
     unknown_abbreviations: Counter[str] = Counter()
 
-    with path.open(encoding="utf-8-sig", newline="") as source:
+    # O caminho vem apenas do operador da CLI de importação (validado em ``cmed._cli_csv_path``)
+    # ou de testes; a API nunca repassa entrada de usuário para esta função.
+    with path.open(encoding="utf-8-sig", newline="") as source:  # NOSONAR
         reader = csv.DictReader(source, delimiter=";")
         availability = next((field for field in reader.fieldnames or [] if field.startswith("COMERCIALIZAÇÃO ")), None)
         if not HEADERS.issubset(reader.fieldnames or ()) or not availability:

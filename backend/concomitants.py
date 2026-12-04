@@ -108,9 +108,9 @@ def interpret(text: str) -> tuple[str, float | None, list[str], bool]:
         return "CICLICO_SEMANAL", 0.5, [], False
     if normalized in {"1x por semana", "1x semana", "uma vez por semana", "semanal"}:
         return "CICLICO_SEMANAL", round(1 / 7, 4), [], False
-    if weekly := re.fullmatch(r"([1-6])\s*(?:x|vezes?)\s*(?:/|por\s+)?\s*semana", value):
+    if weekly := re.fullmatch(r"([1-6])\s*(?:x|vezes?)\s*(?:/\s*|por\s+)?semana", value):
         return "CICLICO_SEMANAL", round(int(weekly[1]) / 7, 4), [], False
-    if daily := re.fullmatch(r"([1-9]|1[0-9]|2[0-4])\s*(?:x|vezes?)\s*(?:/|por\s+|ao\s+)\s*dia", value):
+    if daily := re.fullmatch(r"([1-9]|1[0-9]|2[0-4])\s*(?:x|vezes?)\s*(?:/\s*|por\s+|ao\s+)dia", value):
         return "ROTINA_REFEICAO", float(int(daily[1])), [], False
 
     return "CUSTOM_TEXT", None, [], True

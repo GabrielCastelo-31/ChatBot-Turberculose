@@ -12,7 +12,8 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": {
-        target: "http://backend:8000",
+        // Proxy apenas do servidor de desenvolvimento, dentro da rede Docker interna; TLS termina no proxy de borda.
+        target: "http://backend:8000", // NOSONAR
         headers: { "X-Forwarded-Proto": "http" },
       },
     },

@@ -1,6 +1,7 @@
 """Integração HTTP e PostgreSQL para a stack descartável de compose.ci.yaml."""
 import argparse
 import json
+import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
@@ -310,7 +311,7 @@ def verify_care(worker, south, presentation, password):
     assert reviewed["concomitantes"]["itens"][0]["entrada_original"] == raw
     assert reviewed["concomitantes"]["itens"][0]["catalogo"]["principio_ativo"] == "metformina"
     assert reviewed["concomitantes"]["itens"][0]["catalogo"]["origem"] == "curado"
-    assert reviewed["concomitantes"]["itens"][0]["tomadas_por_dia"] == 2.0
+    assert math.isclose(reviewed["concomitantes"]["itens"][0]["tomadas_por_dia"], 2.0)
     assert reviewed["concomitantes"]["itens"][0]["horarios_sugeridos"] == ["08:00", "20:00"]
 
     correction = {
