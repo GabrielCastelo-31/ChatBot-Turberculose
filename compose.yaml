@@ -18,6 +18,10 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql+psycopg://${DB_USER:-demo}:${DB_PASSWORD:-demo-local}@db/${DB_NAME:-atendimento}
+      TB_POLITICA_PRIVACIDADE: ${TB_POLITICA_PRIVACIDADE:-}
+      TB_HTTP_LOCAL: ${TB_HTTP_LOCAL:-0}
+      TB_JWT_SECRET: ${TB_JWT_SECRET:-}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     command: ["sh", "-ec", "alembic upgrade head && exec uvicorn backend.api:app --host 0.0.0.0 --port 8000 --no-access-log"]
     depends_on:
       db:
@@ -28,7 +32,18 @@ services:
       timeout: 3s
       retries: 30
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: development
+    environment:
+      VITE_DEV_ADMIN_LOGIN: ${DEV_ADMIN_LOGIN:-}
+      VITE_DEV_ADMIN_PASSWORD: ${DEV_ADMIN_PASSWORD:-}
+      VITE_DEV_PHARMACIST_LOGIN: ${DEV_PHARMACIST_LOGIN:-}
+      VITE_DEV_PHARMACIST_PASSWORD: ${DEV_PHARMACIST_PASSWORD:-}
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
     depends_on:
       backend:
         condition: service_healthy

@@ -1,7 +1,7 @@
 VENV = .venv
 PYTHON = $(VENV)/bin/python
 PIP = $(VENV)/bin/pip
-.PHONY: setup-dev install env dev build clean #setup-prod
+.PHONY: setup-dev install env dev seed-dev build clean #setup-prod
 
 # Creates the venv ONLY if $(VENV)/bin/python does not exist
 $(PYTHON):
@@ -15,11 +15,16 @@ install: $(PYTHON)
 env:
 	./setup-env.sh
 
+seed-dev:
+	./scripts/seed-dev-accounts.sh
+
 dev: env install
 	docker compose up --wait -d
+	./scripts/seed-dev-accounts.sh
 
 build: env install
-	docker compose up --build -d
+	docker compose up --build --wait -d
+	./scripts/seed-dev-accounts.sh
 clean:
 	rm -rf $(VENV)
 
