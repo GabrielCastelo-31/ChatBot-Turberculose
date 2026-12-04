@@ -1,7 +1,12 @@
 import React from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { maskBrDate, maskTime24 } from "./navigation";
 import { Visit, Med, emptyMed, medicationLabels, labels } from "./types";
-import { actionsRow, btnSecondary, fieldGrid, fieldsetCard, inputControl } from "./ui";
 
 type Props = {
   label: string;
@@ -33,42 +38,50 @@ export function Field({
   placeholder,
   pattern,
   title,
-  ...attrs
+  required,
+  min,
+  max,
+  step,
 }: Props) {
   const id = React.useId();
-  const common = {
-    id,
-    value: value ?? "",
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-      onChange(e.target.value),
-    ...attrs,
-  };
   return (
-    <div className="min-w-0">
-      <label htmlFor={id} className="mb-1 block font-bold text-foreground">
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={id} className="text-foreground">
         {label}
-      </label>
+      </Label>
       {options ? (
-        <select className={inputControl} {...common}>
+        <NativeSelect
+          id={id}
+          className="w-full"
+          value={value ?? ""}
+          required={required}
+          onChange={(e) => onChange(e.target.value)}
+        >
           {!options.some((x) => x === "nao_informado" || x === "pendente") && (
-            <option value="">{attrs.required ? "Selecione" : "Não informado"}</option>
+            <NativeSelectOption value="">{required ? "Selecione" : "Não informado"}</NativeSelectOption>
           )}
           {options.map((x) => (
-            <option key={x} value={x}>
+            <NativeSelectOption key={x} value={x}>
               {labelMap[x] ?? x}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
       ) : (
-        <input
-          className={inputControl}
+        <Input
+          id={id}
+          className="h-9 bg-background"
           type={type}
           maxLength={maxLength}
           inputMode={inputMode}
           placeholder={placeholder}
           pattern={pattern}
           title={title}
-          {...common}
+          required={required}
+          min={min}
+          max={max}
+          step={step}
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value)}
         />
       )}
     </div>
@@ -97,8 +110,8 @@ export function PrescriptionForm({
     update({ medicamentos: meds });
   }
   return (
-    <>
-      <div className={fieldGrid}>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
         <Field
           label="Prescritor"
           value={p.prescritor}
@@ -128,10 +141,13 @@ export function PrescriptionForm({
           onChange={(v) => update({ validade_profissional: v || "pendente" })}
         />
       </div>
+
       {p.medicamentos.map((m, i) => (
-        <fieldset key={i} className={fieldsetCard}>
-          <legend className="px-1.5 font-extrabold">Medicamento {i + 1}</legend>
-          <div className={fieldGrid}>
+        <Card key={i} size="sm" className="bg-muted/30">
+          <CardHeader className="border-b">
+            <CardTitle className="text-sm font-semibold">Medicamento {i + 1}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             {(Object.keys(medicationLabels) as (keyof Med)[]).map((k) => {
               const isTime = k.startsWith("horario");
               let options =
@@ -159,30 +175,34 @@ export function PrescriptionForm({
                 />
               );
             })}
-          </div>
-          <div className={actionsRow}>
-            <button
+          </CardContent>
+          <CardFooter className="justify-end">
+            <Button
               type="button"
-              className={btnSecondary}
+              variant="destructive"
+              size="sm"
               onClick={() =>
                 update({
                   medicamentos: p.medicamentos.filter((_, n) => n !== i),
                 })
               }
             >
+              <Trash2 data-icon="inline-start" />
               Remover medicamento {i + 1}
-            </button>
-          </div>
-        </fieldset>
+            </Button>
+          </CardFooter>
+        </Card>
       ))}
-      <button
+
+      <Button
         type="button"
-        className={`${btnSecondary} mt-3`}
+        variant="outline"
         disabled={p.medicamentos.length >= 20}
         onClick={() => update({ medicamentos: [...p.medicamentos, { ...emptyMed }] })}
       >
-        + Adicionar medicamento
-      </button>
-    </>
+        <Plus data-icon="inline-start" />
+        Adicionar medicamento
+      </Button>
+    </div>
   );
 }

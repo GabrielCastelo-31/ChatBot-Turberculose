@@ -1,6 +1,6 @@
 import React from "react";
 import { toast } from "react-toastify";
-import { btnCompact } from "./ui";
+import { Button } from "@/components/ui/button";
 
 const ERROR_TOAST_ID = "app-error";
 
@@ -14,18 +14,20 @@ export function notifyError(
 ) {
   const content = (
     <div className="flex flex-col gap-2">
-      <p className="m-0 font-semibold text-foreground">{message}</p>
+      <p className="m-0 text-sm font-medium text-foreground">{message}</p>
       {action && (
-        <button
+        <Button
           type="button"
-          className={`${btnCompact} self-start`}
+          variant="outline"
+          size="sm"
+          className="self-start"
           onClick={() => {
             toast.dismiss(ERROR_TOAST_ID);
             action.onClick();
           }}
         >
           {action.label}
-        </button>
+        </Button>
       )}
     </div>
   );

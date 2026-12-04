@@ -1,16 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
+import { AlertTriangle, CheckCircle2, ClipboardList, LogOut, ShieldCheck, Users } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Separator } from "@/components/ui/separator";
 import { dismissErrorToast, notifyError } from "./toast";
 import { ApiError, api, clearPendingRequest } from "./types";
-import {
-  actionsRow,
-  btnCompact,
-  btnPrimary,
-  btnSecondary,
-  checkboxCls,
-  checkOptionCls,
-  fieldGrid,
-  inputControl,
-} from "./ui";
 
 type Privacy = { versao: string; aviso: string; canal: string };
 type Unit = { codigo: string; nome: string };
@@ -42,6 +42,13 @@ const statusLabels: Record<Status, string> = {
   revogada: "Revogada",
 };
 
+function statusBadgeVariant(status: Status): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "aprovada") return "default";
+  if (status === "pendente") return "secondary";
+  if (status === "revogada" || status === "rejeitada") return "destructive";
+  return "outline";
+}
+
 function defaultViewFor(actor: Professional | null, policy: Privacy | null): View {
   if (!actor || actor.estado !== "aprovada") return "home";
   const clinical = actor.papel !== "admin_mestre";
@@ -56,17 +63,16 @@ function fetchAccounts(): Promise<AccountRow[]> {
 
 function PrivacyNotice({ policy }: { policy: Privacy }) {
   return (
-    <section
-      aria-label="Aviso de privacidade"
-      className="my-3.5 rounded-[0.6rem] border border-[#cfe0e3] bg-[#f7fbfb] px-4 py-3.5"
-    >
-      <h3 className="m-0 mb-1.5 text-base font-bold">Aviso de privacidade</h3>
-      <p className="my-1.5 whitespace-pre-wrap">{policy.aviso}</p>
-      <p className="my-1.5">
-        <strong>Canal dos titulares:</strong> {policy.canal}
-      </p>
-      <small className="text-muted-foreground">Versão {policy.versao}</small>
-    </section>
+    <Alert className="my-4 bg-muted/50" aria-label="Aviso de privacidade">
+      <ShieldCheck />
+      <AlertTitle>Aviso de privacidade (versão {policy.versao})</AlertTitle>
+      <AlertDescription className="space-y-1.5">
+        <p className="m-0 whitespace-pre-wrap text-foreground">{policy.aviso}</p>
+        <p className="m-0 text-xs text-muted-foreground">
+          <strong className="font-semibold text-foreground">Canal dos titulares:</strong> {policy.canal}
+        </p>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -98,145 +104,179 @@ function LoginForm({
   const [login, setLogin] = useState(DEV_ACCOUNTS[0]?.login ?? "");
   const [senha, setSenha] = useState(DEV_ACCOUNTS[0]?.senha ?? "");
   const [units, setUnits] = useState<Unit[]>([]);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [message, setMessage] = useState("");
+  const loginId = useId();
+  const passwordId = useId();
+  const unitId = useId();
+  const privacyId = useId();
 
   return (
     <>
-      <h1 className="m-0 mb-4 text-2xl font-bold">
-        {register ? "Solicitar conta profissional" : "Acesso profissional"}
-      </h1>
-      {message && (
-        <p
-          role="status"
-          className="mb-4 rounded-lg border border-success-border bg-success-bg px-4 py-3 text-success-fg"
-        >
-          {message}
-        </p>
-      )}
-      {!register && DEV_ACCOUNTS.length > 0 && (
-        <div className="mb-4 flex flex-wrap justify-end gap-2" aria-label="Credenciais padrão de desenvolvimento">
-          {DEV_ACCOUNTS.map((preset) => (
-            <button
-              key={preset.login}
-              type="button"
-              className={btnCompact}
-              onClick={() => {
-                setLogin(preset.login);
-                setSenha(preset.senha);
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const credentials = { login, senha };
-          void run(async () => {
-            if (register && policy) {
-              await api("auth/solicitacoes", "POST", {
-                ...credentials,
-                unidade: data.get("unidade"),
-                politica: policy.versao,
-              });
-              setRegister(false);
-              setMessage("Solicitação recebida. Aguarde a análise e aprovação da unidade.");
-            } else {
-              signIn(await api<Professional>("auth/sessao", "POST", credentials));
-            }
-          });
-        }}
-      >
-        <div className={fieldGrid}>
-          <label className="block min-w-0 font-bold text-foreground">
-            Identificador profissional
-            <input
-              className={inputControl}
-              name="login"
-              value={login}
-              onChange={(event) => setLogin(event.target.value)}
-              autoComplete="username"
-              required
-              minLength={3}
-              maxLength={80}
-            />
-          </label>
-          <label className="block min-w-0 font-bold text-foreground">
-            Senha
-            <input
-              className={inputControl}
-              name="senha"
-              type="password"
-              value={senha}
-              onChange={(event) => setSenha(event.target.value)}
-              required
-              minLength={12}
-              maxLength={128}
-              autoComplete={register ? "new-password" : "current-password"}
-            />
-            {register && (
-              <small className="mt-1 block text-xs font-normal text-muted-foreground">
-                Use de 12 a 128 caracteres, diferente do identificador.
-              </small>
-            )}
-          </label>
-          {register && (
-            <label className="block min-w-0 font-bold text-foreground sm:col-span-2">
-              Unidade
-              <select className={inputControl} name="unidade" defaultValue="" required>
-                <option value="">Selecione</option>
-                {units.map((unit) => (
-                  <option key={unit.codigo} value={unit.codigo}>
-                    {unit.nome}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-        {register && policy && (
-          <>
-            <PrivacyNotice policy={policy} />
-            <label className={checkOptionCls}>
-              <input type="checkbox" className={checkboxCls} required /> Li o aviso de privacidade
-            </label>
-          </>
+      <CardHeader className="border-b">
+        <CardTitle className="text-xl font-semibold tracking-tight">
+          {register ? "Solicitar conta profissional" : "Acesso profissional"}
+        </CardTitle>
+        <CardDescription>
+          {register
+            ? "Informe suas credenciais e a unidade institucional para análise."
+            : "Entre com sua conta aprovada para conduzir ou administrar atendimentos."}
+        </CardDescription>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        {message && (
+          <Alert className="border-success-border bg-success-bg text-success-fg" role="status">
+            <CheckCircle2 />
+            <AlertDescription className="text-success-fg">{message}</AlertDescription>
+          </Alert>
         )}
-        <div className={actionsRow}>
-          <button className={btnPrimary}>{register ? "Enviar solicitação" : "Entrar"}</button>
-          {register ? (
-            <button
-              type="button"
-              className={btnSecondary}
-              onClick={() => {
-                setRegister(false);
-                setMessage("");
-              }}
-            >
-              Voltar
-            </button>
-          ) : (
-            policy && (
-              <button
+
+        {!register && DEV_ACCOUNTS.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-2" aria-label="Credenciais padrão de desenvolvimento">
+            {DEV_ACCOUNTS.map((preset) => (
+              <Button
+                key={preset.login}
                 type="button"
-                className={btnSecondary}
-                onClick={() =>
-                  void run(async () => {
-                    setUnits(await api<Unit[]>("auth/unidades"));
-                    setRegister(true);
-                    setMessage("");
-                  })
-                }
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setLogin(preset.login);
+                  setSenha(preset.senha);
+                }}
               >
-                Solicitar conta
-              </button>
-            )
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const credentials = { login, senha };
+            void run(async () => {
+              if (register && policy) {
+                await api("auth/solicitacoes", "POST", {
+                  ...credentials,
+                  unidade: data.get("unidade"),
+                  politica: policy.versao,
+                });
+                setRegister(false);
+                setPrivacyAccepted(false);
+                setMessage("Solicitação recebida. Aguarde a análise e aprovação da unidade.");
+              } else {
+                signIn(await api<Professional>("auth/sessao", "POST", credentials));
+              }
+            });
+          }}
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={loginId}>Identificador profissional</Label>
+              <Input
+                id={loginId}
+                className="h-9 bg-background"
+                name="login"
+                value={login}
+                onChange={(event) => setLogin(event.target.value)}
+                autoComplete="username"
+                required
+                minLength={3}
+                maxLength={80}
+              />
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor={passwordId}>Senha</Label>
+              <Input
+                id={passwordId}
+                className="h-9 bg-background"
+                name="senha"
+                type="password"
+                value={senha}
+                onChange={(event) => setSenha(event.target.value)}
+                required
+                minLength={12}
+                maxLength={128}
+                autoComplete={register ? "new-password" : "current-password"}
+              />
+              {register && (
+                <p className="m-0 text-xs text-muted-foreground">
+                  Use de 12 a 128 caracteres, diferente do identificador.
+                </p>
+              )}
+            </div>
+
+            {register && (
+              <div className="min-w-0 space-y-1.5 sm:col-span-2">
+                <Label htmlFor={unitId}>Unidade</Label>
+                <NativeSelect id={unitId} className="w-full" name="unidade" defaultValue="" required>
+                  <NativeSelectOption value="">Selecione</NativeSelectOption>
+                  {units.map((unit) => (
+                    <NativeSelectOption key={unit.codigo} value={unit.codigo}>
+                      {unit.nome}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+            )}
+          </div>
+
+          {register && policy && (
+            <>
+              <PrivacyNotice policy={policy} />
+              <div className="flex items-center gap-2.5">
+                <Checkbox
+                  id={privacyId}
+                  checked={privacyAccepted}
+                  required
+                  onCheckedChange={(checked) => setPrivacyAccepted(checked === true)}
+                />
+                <Label htmlFor={privacyId} className="cursor-pointer font-normal">
+                  Li o aviso de privacidade
+                </Label>
+              </div>
+            </>
           )}
-        </div>
-      </form>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            {register ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setRegister(false);
+                  setPrivacyAccepted(false);
+                  setMessage("");
+                }}
+              >
+                Voltar
+              </Button>
+            ) : (
+              policy && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    void run(async () => {
+                      setUnits(await api<Unit[]>("auth/unidades"));
+                      setRegister(true);
+                      setPrivacyAccepted(false);
+                      setMessage("");
+                    })
+                  }
+                >
+                  Solicitar conta
+                </Button>
+              )
+            )}
+            <Button type="submit">{register ? "Enviar solicitação" : "Entrar"}</Button>
+          </div>
+        </form>
+      </CardContent>
     </>
   );
 }
@@ -246,6 +286,7 @@ function Accounts({ actor }: { actor: Professional }) {
   const [status, setStatus] = useState<Status | "">("");
   const [busy, setBusy] = useState(true);
   const [confirmation, setConfirmation] = useState<{ account: Professional; action: string; role?: Role }>();
+  const filterId = useId();
 
   useEffect(() => {
     let active = true;
@@ -285,115 +326,143 @@ function Accounts({ actor }: { actor: Professional }) {
   const visible = accounts.filter((account) => !status || account.estado === status);
 
   return (
-    <section className="p-4 sm:p-6">
-      <h1 className="m-0 mb-4 text-2xl font-bold">Contas profissionais</h1>
-      <label className="mb-3 block max-w-xs font-bold text-foreground">
-        Situação
-        <select
-          className={inputControl}
-          value={status}
-          onChange={(event) => setStatus(event.target.value as Status | "")}
-        >
-          <option value="">Todas as situações</option>
-          {(Object.keys(statusLabels) as Status[]).map((key) => (
-            <option key={key} value={key}>
-              {statusLabels[key]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {confirmation && (
-        <section
-          className="mb-4 rounded-lg border-l-4 border-warning-border bg-warning-bg px-4 py-3 text-warning-fg"
-          aria-label="Confirmar ação administrativa"
-        >
-          <p className="m-0">
-            {confirmation.action === "papel"
-              ? "Alterar papel para " + roleLabels[confirmation.role!]
-              : ({ aprovar: "Aprovar", rejeitar: "Rejeitar", revogar: "Revogar" })[confirmation.action]}{" "}
-            · <strong>{confirmation.account.login}</strong>
-          </p>
-          <div className={actionsRow}>
-            <button className={btnPrimary} disabled={busy} onClick={() => void confirm()}>
-              Confirmar
-            </button>
-            <button type="button" className={btnSecondary} disabled={busy} onClick={() => setConfirmation(undefined)}>
-              Cancelar
-            </button>
-          </div>
-        </section>
-      )}
-      <div className="mt-3 border-t border-[#e4ebed]">
-        {busy && <p role="status" className="py-3 text-muted-foreground">Carregando contas…</p>}
-        {!busy && !visible.length && <p className="py-3 text-muted-foreground">Nenhuma conta nesta situação.</p>}
-        {visible.map((account) => {
-          const manageable = account.id !== actor.id && account.papel !== "admin_mestre";
-          return (
-            <div
-              className="flex flex-col items-start justify-between gap-3 border-b border-[#e4ebed] py-4 sm:flex-row sm:items-center"
-              key={account.id}
-            >
-              <div>
-                <strong className="block">{account.login}</strong>
-                <small className="block break-words text-muted-foreground">
-                  {account.unidade} · {roleLabels[account.papel]} · {statusLabels[account.estado]}
-                </small>
+    <>
+      <CardHeader className="border-b">
+        <CardTitle className="text-xl font-semibold tracking-tight">Contas profissionais</CardTitle>
+        <CardDescription>Aprovação, revogação e papéis vinculados às unidades.</CardDescription>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        <div className="max-w-xs space-y-1.5">
+          <Label htmlFor={filterId}>Situação</Label>
+          <NativeSelect
+            id={filterId}
+            className="w-full"
+            value={status}
+            onChange={(event) => setStatus(event.target.value as Status | "")}
+          >
+            <NativeSelectOption value="">Todas as situações</NativeSelectOption>
+            {(Object.keys(statusLabels) as Status[]).map((key) => (
+              <NativeSelectOption key={key} value={key}>
+                {statusLabels[key]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </div>
+
+        {confirmation && (
+          <Alert
+            className="border-warning-border bg-warning-bg text-warning-fg"
+            aria-label="Confirmar ação administrativa"
+          >
+            <AlertTriangle />
+            <AlertTitle>Confirmar ação administrativa</AlertTitle>
+            <AlertDescription className="space-y-3 text-warning-fg">
+              <p className="m-0">
+                {confirmation.action === "papel"
+                  ? "Alterar papel para " + roleLabels[confirmation.role!]
+                  : ({ aprovar: "Aprovar", rejeitar: "Rejeitar", revogar: "Revogar" })[confirmation.action]}{" "}
+                — <strong className="font-semibold">{confirmation.account.login}</strong>
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setConfirmation(undefined)}>
+                  Cancelar
+                </Button>
+                <Button type="button" size="sm" disabled={busy} onClick={() => void confirm()}>
+                  Confirmar
+                </Button>
               </div>
-              {manageable && (
-                <div className="flex flex-wrap gap-2">
-                  {account.estado !== "aprovada" && (
-                    <button
-                      type="button"
-                      className={btnCompact}
-                      disabled={busy}
-                      onClick={() => setConfirmation({ account, action: "aprovar" })}
-                    >
-                      Aprovar
-                    </button>
-                  )}
-                  {account.estado === "pendente" && (
-                    <button
-                      type="button"
-                      className={btnCompact}
-                      disabled={busy}
-                      onClick={() => setConfirmation({ account, action: "rejeitar" })}
-                    >
-                      Rejeitar
-                    </button>
-                  )}
-                  {account.estado === "aprovada" && (
-                    <button
-                      type="button"
-                      className={btnCompact}
-                      disabled={busy}
-                      onClick={() => setConfirmation({ account, action: "revogar" })}
-                    >
-                      Revogar
-                    </button>
-                  )}
-                  {actor.papel === "admin_mestre" && account.estado === "aprovada" && (
-                    <button
-                      type="button"
-                      className={btnCompact}
-                      disabled={busy}
-                      onClick={() =>
-                        setConfirmation({
-                          account,
-                          action: "papel",
-                          role: account.papel === "admin" ? "farmaceutico" : "admin",
-                        })
-                      }
-                    >
-                      {account.papel === "admin" ? "Tornar farmacêutico" : "Tornar administrador local"}
-                    </button>
-                  )}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <Separator />
+
+        <div className="divide-y">
+          {busy && (
+            <p role="status" className="py-4 text-sm text-muted-foreground">
+              Carregando contas…
+            </p>
+          )}
+          {!busy && !visible.length && (
+            <p className="py-4 text-sm text-muted-foreground">Nenhuma conta nesta situação.</p>
+          )}
+          {visible.map((account) => {
+            const manageable = account.id !== actor.id && account.papel !== "admin_mestre";
+            return (
+              <div
+                className="flex flex-col items-start justify-between gap-3 py-4 sm:flex-row sm:items-center"
+                key={account.id}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-foreground">{account.login}</span>
+                    <Badge variant={statusBadgeVariant(account.estado)}>{statusLabels[account.estado]}</Badge>
+                  </div>
+                  <p className="m-0 text-xs text-muted-foreground">
+                    {account.unidade} · {roleLabels[account.papel]}
+                  </p>
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
+                {manageable && (
+                  <div className="flex flex-wrap gap-2">
+                    {account.estado !== "aprovada" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setConfirmation({ account, action: "aprovar" })}
+                      >
+                        Aprovar
+                      </Button>
+                    )}
+                    {account.estado === "pendente" && (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setConfirmation({ account, action: "rejeitar" })}
+                      >
+                        Rejeitar
+                      </Button>
+                    )}
+                    {account.estado === "aprovada" && (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setConfirmation({ account, action: "revogar" })}
+                      >
+                        Revogar
+                      </Button>
+                    )}
+                    {actor.papel === "admin_mestre" && account.estado === "aprovada" && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          setConfirmation({
+                            account,
+                            action: "papel",
+                            role: account.papel === "admin" ? "farmaceutico" : "admin",
+                          })
+                        }
+                      >
+                        {account.papel === "admin" ? "Tornar farmacêutico" : "Tornar administrador local"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+    </>
   );
 }
 
@@ -458,34 +527,37 @@ export function AccessGate({ children }: { children: (expired: () => void) => Re
   return (
     <>
       <a
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:rounded-lg focus:border-2 focus:border-primary focus:bg-surface focus:px-3.5 focus:py-2 focus:font-bold focus:text-primary"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:rounded-lg focus:border-2 focus:border-primary focus:bg-card focus:px-3.5 focus:py-2 focus:font-semibold focus:text-primary"
         href="#main"
       >
         Ir ao conteúdo
       </a>
+
       {actor && (
-        <nav
-          className="border-b border-[#c9dfd6] bg-[#e5f1ec] px-4 py-2.5 text-sm text-[#153931]"
-          aria-label="Sessão profissional"
-        >
-          <div className="mx-auto flex max-w-[1220px] flex-wrap items-center justify-between gap-3">
-            <span className="font-medium">
-              {actor.login} · {roleLabels[actor.papel]} · {actor.unidade_id}
-            </span>
-            <div className="flex flex-wrap gap-2">
+        <nav className="border-b bg-card px-4 py-2.5 text-sm" aria-label="Sessão profissional">
+          <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-foreground">{actor.login}</span>
+              <Badge variant="secondary">{roleLabels[actor.papel]}</Badge>
+              <Badge variant="outline">{actor.unidade_id}</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               {canCare && view !== "care" && (
-                <button type="button" className={btnCompact} onClick={() => setView("care")}>
+                <Button type="button" variant="outline" size="sm" onClick={() => setView("care")}>
+                  <ClipboardList data-icon="inline-start" />
                   Atendimentos
-                </button>
+                </Button>
               )}
               {canAdmin && view !== "admin" && (
-                <button type="button" className={btnCompact} onClick={() => setView("admin")}>
+                <Button type="button" variant="outline" size="sm" onClick={() => setView("admin")}>
+                  <Users data-icon="inline-start" />
                   Administrar contas
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 type="button"
-                className={btnCompact}
+                variant="ghost"
+                size="sm"
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
@@ -496,59 +568,67 @@ export function AccessGate({ children }: { children: (expired: () => void) => Re
                   })
                 }
               >
+                <LogOut data-icon="inline-start" />
                 Sair
-              </button>
+              </Button>
             </div>
           </div>
         </nav>
       )}
+
       {view === "care" && canCare ? (
         children(expire)
       ) : (
-        <main className="mx-auto max-w-[980px] px-2 pt-3 pb-12 sm:px-4 sm:pt-4" id="main">
-          <section
-            className="mx-auto max-w-[52rem] overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_8px_28px_rgba(23,56,74,0.05)]"
-            aria-busy={busy || undefined}
-          >
+        <main className="mx-auto max-w-[980px] px-3 pt-6 pb-12 sm:px-4" id="main">
+          <Card className="mx-auto max-w-[48rem]" aria-busy={busy || undefined}>
             {busy && (
-              <p role="status" className="mx-6 mt-3 mb-0 text-muted-foreground">
+              <p role="status" className="px-4 pt-1 text-sm text-muted-foreground">
                 Aguarde…
               </p>
             )}
             {view === "admin" && actor && canAdmin ? (
               <Accounts actor={actor} />
             ) : (
-              <fieldset className="m-0 min-w-0 border-0 p-4 sm:p-6" disabled={busy}>
+              <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
                 {!actor ? (
                   <LoginForm policy={policy} signIn={handleSignedIn} run={run} />
                 ) : (
                   <>
-                    <h1 className="m-0 mb-3 text-2xl font-bold">Acesso profissional</h1>
-                    <p>Situação da conta · {statusLabels[actor.estado]}</p>
-                    {clinical && !policy && <p>A instituição ainda não habilitou o acesso assistencial.</p>}
-                    {clinical && policy && !canCare && (
-                      <>
-                        <PrivacyNotice policy={policy} />
-                        <button
-                          type="button"
-                          className={btnPrimary}
-                          onClick={() =>
-                            void run(async () => {
-                              await api("auth/ciencia", "POST", { versao: policy.versao });
-                              const refreshed = await api<Professional>("auth/sessao");
-                              handleSignedIn(refreshed);
-                            })
-                          }
-                        >
-                          Confirmar ciência do aviso
-                        </button>
-                      </>
-                    )}
+                    <CardHeader className="border-b">
+                      <CardTitle className="text-xl font-semibold tracking-tight">Acesso profissional</CardTitle>
+                      <CardDescription>
+                        Situação da conta: {statusLabels[actor.estado]}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      {clinical && !policy && (
+                        <p className="text-sm text-muted-foreground">
+                          A instituição ainda não habilitou o acesso assistencial.
+                        </p>
+                      )}
+                      {clinical && policy && !canCare && (
+                        <>
+                          <PrivacyNotice policy={policy} />
+                          <Button
+                            type="button"
+                            onClick={() =>
+                              void run(async () => {
+                                await api("auth/ciencia", "POST", { versao: policy.versao });
+                                const refreshed = await api<Professional>("auth/sessao");
+                                handleSignedIn(refreshed);
+                              })
+                            }
+                          >
+                            Confirmar ciência do aviso
+                          </Button>
+                        </>
+                      )}
+                    </CardContent>
                   </>
                 )}
               </fieldset>
             )}
-          </section>
+          </Card>
         </main>
       )}
     </>

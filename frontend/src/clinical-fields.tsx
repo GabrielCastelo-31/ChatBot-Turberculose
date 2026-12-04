@@ -1,4 +1,13 @@
 import React, { useEffect, useId, useState } from "react";
+import { CheckCircle2, Clock, Plus, Trash2 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Field } from "./fields";
 import { maskTime24 } from "./navigation";
 import {
@@ -13,17 +22,6 @@ import {
   Diagnosis,
   DiagnosisMeta,
 } from "./types";
-import {
-  actionsRow,
-  btnCompact,
-  btnSecondary,
-  checkboxCls,
-  checkOptionCls,
-  fieldGrid,
-  fieldsetCard,
-  inputControl,
-  textareaControl,
-} from "./ui";
 
 const DEFAULT_DIAGNOSIS_META: DiagnosisMeta = {
   percursos_sem_diagnostico: [],
@@ -66,8 +64,8 @@ export function DiagnosisForm({
 }) {
   if (meta.percursos_sem_diagnostico.includes(kind)) {
     return (
-      <p className="text-foreground">
-        {labelMap[kind] ?? kind} · {labelMap.preventivo ?? "Percurso preventivo"}.
+      <p className="text-sm text-foreground">
+        {labelMap[kind] ?? kind} — {labelMap.preventivo ?? "Percurso preventivo"}.
       </p>
     );
   }
@@ -76,8 +74,8 @@ export function DiagnosisForm({
   const freeLocation = meta.localizacao_livre;
 
   return (
-    <>
-      <div className={fieldGrid}>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
         {([
           ["forma", "Forma clínica"],
           ["gravidade", "Gravidade informada"],
@@ -102,42 +100,50 @@ export function DiagnosisForm({
           />
         ))}
       </div>
+
       {showsLocations && (
-        <fieldset className={fieldsetCard}>
-          <legend className="px-1.5 font-extrabold">Localização extrapulmonar</legend>
-          <div className={fieldGrid}>
-            {(options.localizacoes ?? []).map((location) => (
-              <label className={checkOptionCls} key={location}>
-                <input
-                  type="checkbox"
-                  className={checkboxCls}
-                  checked={locations.includes(location)}
-                  onChange={(event) =>
-                    change({
-                      ...value,
-                      localizacoes: event.target.checked
-                        ? [...locations, location]
-                        : locations.filter((part) => part !== location),
-                      ...(!event.target.checked && location === freeLocation
-                        ? { outra_localizacao: "" }
-                        : {}),
-                    })
-                  }
-                />{" "}
-                {labelMap[location] ?? location}
-              </label>
-            ))}
+        <Card size="sm" className="bg-muted/30">
+          <CardHeader className="border-b">
+            <CardTitle className="text-sm font-semibold">Localização extrapulmonar</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {(options.localizacoes ?? []).map((location) => {
+              const checkboxId = `loc-${location}`;
+              return (
+                <div className="flex items-center gap-2.5" key={location}>
+                  <Checkbox
+                    id={checkboxId}
+                    checked={locations.includes(location)}
+                    onCheckedChange={(checked) => {
+                      const isChecked = checked === true;
+                      change({
+                        ...value,
+                        localizacoes: isChecked
+                          ? [...locations, location]
+                          : locations.filter((part) => part !== location),
+                        ...(!isChecked && location === freeLocation ? { outra_localizacao: "" } : {}),
+                      });
+                    }}
+                  />
+                  <Label htmlFor={checkboxId} className="cursor-pointer font-medium">
+                    {labelMap[location] ?? location}
+                  </Label>
+                </div>
+              );
+            })}
             {freeLocation && locations.includes(freeLocation) && (
-              <Field
-                label="Descreva a outra localização"
-                value={value.outra_localizacao ?? ""}
-                onChange={(outra_localizacao) => change({ ...value, outra_localizacao })}
-              />
+              <div className="sm:col-span-2">
+                <Field
+                  label="Descreva a outra localização"
+                  value={value.outra_localizacao ?? ""}
+                  onChange={(outra_localizacao) => change({ ...value, outra_localizacao })}
+                />
+              </div>
             )}
-          </div>
-        </fieldset>
+          </CardContent>
+        </Card>
       )}
-    </>
+    </div>
   );
 }
 
@@ -203,6 +209,11 @@ function ConcomitantFields({
   const [presentations, setPresentations] = useState<CatalogPresentations | null>(null);
   const [resolved, setResolved] = useState<CatalogResolved | null>(item.catalogo);
   const [status, setStatus] = useState("");
+  const nameId = useId();
+  const concId = useId();
+  const unitId = useId();
+  const customFreqId = useId();
+  const confirmId = useId();
   const datalistId = useId();
   const concDatalistId = useId();
   const unitDatalistId = useId();
@@ -294,222 +305,249 @@ function ConcomitantFields({
   const unitOptions = presentations?.unidades ?? [];
 
   return (
-    <fieldset className={fieldsetCard}>
-      <legend className="px-1.5 font-extrabold">Concomitante {index + 1}</legend>
-      <div className={fieldGrid}>
-        <Field
-          label="Categoria"
-          required
-          options={options.categorias}
-          labelMap={labelMap}
-          value={item.categoria}
-          onChange={(categoria) => {
-            setSuggestions([]);
-            setPresentations(null);
-            setResolved(null);
-            setStatus("");
-            change({
-              ...item,
-              categoria: categoria as Concomitant["categoria"],
-              catalogo: null,
-            });
-          }}
-        />
-        <label className="block min-w-0 font-bold text-foreground">
-          Nome informado
-          <input
-            className={inputControl}
-            value={item.entrada_original}
-            maxLength={200}
+    <Card size="sm" className="bg-muted/30">
+      <CardHeader className="border-b">
+        <CardTitle className="text-sm font-semibold">Concomitante {index + 1}</CardTitle>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <Field
+            label="Categoria"
             required
-            autoComplete="off"
-            list={item.categoria === "medicamento" ? datalistId : undefined}
-            placeholder={
-              item.categoria === "medicamento"
-                ? "Digite sigla, genérico ou nome comercial (ex.: DTG, Pantoprazol, Glifage)"
-                : "Informe o nome"
-            }
-            onChange={(event) => changeSearch(event.target.value)}
+            options={options.categorias}
+            labelMap={labelMap}
+            value={item.categoria}
+            onChange={(categoria) => {
+              setSuggestions([]);
+              setPresentations(null);
+              setResolved(null);
+              setStatus("");
+              change({
+                ...item,
+                categoria: categoria as Concomitant["categoria"],
+                catalogo: null,
+              });
+            }}
           />
-          {item.categoria === "medicamento" && (
-            <datalist id={datalistId}>
-              {suggestions.map((s) => (
-                <option
-                  key={`${s.tipo_termo}-${s.termo}`}
-                  value={s.termo}
-                  label={`${s.termo} — ${s.principio_ativo} (${TERM_KIND_LABEL[s.tipo_termo]})`}
-                />
-              ))}
-            </datalist>
-          )}
-        </label>
-      </div>
-
-      {item.categoria === "medicamento" && activeCatalog && (
-        <p className="mt-2 mb-3 rounded-[0.55rem] border border-success-border bg-success-bg px-3 py-2 text-sm text-success-fg">
-          <strong>Princípio ativo identificado:</strong> {catalogLabel(activeCatalog)}
-        </p>
-      )}
-
-      {item.categoria === "medicamento" && canSearch && suggestions.length > 0 && !activeCatalog && (
-        <div className="my-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Sugestões do catálogo">
-          {suggestions.slice(0, 8).map((s) => (
-            <button
-              key={`${s.tipo_termo}-${s.termo}`}
-              type="button"
-              className={`${btnCompact} text-left text-xs`}
-              onClick={() => pickSuggestion(s)}
-            >
-              <strong>{s.termo}</strong> · {s.principio_ativo} ({TERM_KIND_LABEL[s.tipo_termo]})
-            </button>
-          ))}
-        </div>
-      )}
-
-      {status && (
-        <p role="status" className="my-2 text-xs text-muted-foreground">
-          {status}
-        </p>
-      )}
-
-      <div className={fieldGrid}>
-        <label className="block min-w-0 font-bold text-foreground">
-          Concentração informada
-          <input
-            className={inputControl}
-            value={item.concentracao}
-            maxLength={120}
-            list={concOptions.length > 0 ? concDatalistId : undefined}
-            placeholder={concOptions.length > 0 ? "Selecione ou digite a concentração" : ""}
-            onChange={(event) => change({ ...item, concentracao: event.target.value })}
-          />
-          {concOptions.length > 0 && (
-            <datalist id={concDatalistId}>
-              {concOptions.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-          )}
-        </label>
-        <Field
-          label="Frequência informada"
-          value={item.frequencia}
-          options={options.frequencias}
-          labelMap={labelMap}
-          onChange={(frequencia) =>
-            change({
-              ...item,
-              frequencia: frequencia || "NAO_INFORMADA",
-              texto_frequencia: "",
-              confirmada: false,
-            })
-          }
-        />
-        <Field
-          label="Quantidade por tomada (opcional)"
-          value={item.quantidade_por_tomada ?? ""}
-          onChange={(quantidade_por_tomada) => change({ ...item, quantidade_por_tomada })}
-        />
-        <label className="block min-w-0 font-bold text-foreground">
-          Unidade da tomada (opcional)
-          <input
-            className={inputControl}
-            value={item.unidade_tomada ?? ""}
-            maxLength={40}
-            list={unitOptions.length > 0 ? unitDatalistId : undefined}
-            placeholder={unitOptions.length > 0 ? "Selecione ou digite (ex.: comprimido, mL)" : ""}
-            onChange={(event) => change({ ...item, unidade_tomada: event.target.value })}
-          />
-          {unitOptions.length > 0 && (
-            <datalist id={unitDatalistId}>
-              {unitOptions.map((u) => (
-                <option key={u} value={u} />
-              ))}
-            </datalist>
-          )}
-        </label>
-      </div>
-
-      {item.frequencia === "CUSTOM_TEXT" && (
-        <div className={`${fieldGrid} mt-3`}>
-          <label className="block min-w-0 font-bold text-foreground sm:col-span-2">
-            Descreva a frequência relatada
-            <textarea
-              className={textareaControl}
-              value={item.texto_frequencia}
-              maxLength={240}
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor={nameId}>Nome informado</Label>
+            <Input
+              id={nameId}
+              className="h-9 bg-background"
+              value={item.entrada_original}
+              maxLength={200}
               required
-              placeholder="Ex.: 08:00 e 20:00 · 1x por semana às segundas · dias alternados"
-              onChange={(event) =>
-                change({ ...item, texto_frequencia: event.target.value, confirmada: false })
+              autoComplete="off"
+              list={item.categoria === "medicamento" ? datalistId : undefined}
+              placeholder={
+                item.categoria === "medicamento"
+                  ? "Sigla, genérico ou comercial (ex.: DTG, Pantoprazol, Glifage)"
+                  : "Informe o nome"
               }
+              onChange={(event) => changeSearch(event.target.value)}
             />
-            <small className="mt-1 block text-xs font-normal text-muted-foreground">
-              Horários explícitos (ex.: 08:00 e 20:00) e intervalos padrão são interpretados automaticamente; textos
-              ambíguos exigem confirmação abaixo.
-            </small>
-          </label>
-          <label className={`${checkOptionCls} sm:col-span-2`}>
-            <input
-              type="checkbox"
-              className={checkboxCls}
-              checked={item.confirmada}
-              onChange={(event) => change({ ...item, confirmada: event.target.checked })}
-            />
-            Confirmo a redação original quando a frequência não puder ser interpretada automaticamente
-          </label>
+            {item.categoria === "medicamento" && (
+              <datalist id={datalistId}>
+                {suggestions.map((s) => (
+                  <option
+                    key={`${s.tipo_termo}-${s.termo}`}
+                    value={s.termo}
+                    label={`${s.termo} — ${s.principio_ativo} (${TERM_KIND_LABEL[s.tipo_termo]})`}
+                  />
+                ))}
+              </datalist>
+            )}
+          </div>
         </div>
-      )}
 
-      {item.horarios.length > 0 && (
-        <div className={`${fieldGrid} mt-3`}>
-          {item.horarios.map((time, i) => (
-            <div className="grid gap-1.5" key={i}>
-              <Field
-                label={`Horário ${i + 1} (24h HH:MM)`}
-                type="text"
-                inputMode="numeric"
-                placeholder="HH:MM"
-                maxLength={5}
-                pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-                title="Informe o horário no formato 24h (HH:MM)"
+        {item.categoria === "medicamento" && activeCatalog && (
+          <Alert className="border-success-border bg-success-bg text-success-fg">
+            <CheckCircle2 />
+            <AlertDescription className="text-success-fg">
+              <strong className="font-semibold">Princípio ativo identificado:</strong> {catalogLabel(activeCatalog)}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {item.categoria === "medicamento" && canSearch && suggestions.length > 0 && !activeCatalog && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sugestões do catálogo">
+            {suggestions.slice(0, 8).map((s) => (
+              <Button
+                key={`${s.tipo_termo}-${s.termo}`}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-auto py-1 text-left text-xs"
+                onClick={() => pickSuggestion(s)}
+              >
+                <span className="font-semibold">{s.termo}</span>
+                <span className="text-muted-foreground">{s.principio_ativo}</span>
+                <Badge variant="secondary" className="ml-0.5 text-[10px]">
+                  {TERM_KIND_LABEL[s.tipo_termo]}
+                </Badge>
+              </Button>
+            ))}
+          </div>
+        )}
+
+        {status && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {status}
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor={concId}>Concentração informada</Label>
+            <Input
+              id={concId}
+              className="h-9 bg-background"
+              value={item.concentracao}
+              maxLength={120}
+              list={concOptions.length > 0 ? concDatalistId : undefined}
+              placeholder={concOptions.length > 0 ? "Selecione ou digite a concentração" : ""}
+              onChange={(event) => change({ ...item, concentracao: event.target.value })}
+            />
+            {concOptions.length > 0 && (
+              <datalist id={concDatalistId}>
+                {concOptions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            )}
+          </div>
+
+          <Field
+            label="Frequência informada"
+            value={item.frequencia}
+            options={options.frequencias}
+            labelMap={labelMap}
+            onChange={(frequencia) =>
+              change({
+                ...item,
+                frequencia: frequencia || "NAO_INFORMADA",
+                texto_frequencia: "",
+                confirmada: false,
+              })
+            }
+          />
+
+          <Field
+            label="Quantidade por tomada (opcional)"
+            value={item.quantidade_por_tomada ?? ""}
+            onChange={(quantidade_por_tomada) => change({ ...item, quantidade_por_tomada })}
+          />
+
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor={unitId}>Unidade da tomada (opcional)</Label>
+            <Input
+              id={unitId}
+              className="h-9 bg-background"
+              value={item.unidade_tomada ?? ""}
+              maxLength={40}
+              list={unitOptions.length > 0 ? unitDatalistId : undefined}
+              placeholder={unitOptions.length > 0 ? "Selecione ou digite (ex.: comprimido, mL)" : ""}
+              onChange={(event) => change({ ...item, unidade_tomada: event.target.value })}
+            />
+            {unitOptions.length > 0 && (
+              <datalist id={unitDatalistId}>
+                {unitOptions.map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
+            )}
+          </div>
+        </div>
+
+        {item.frequencia === "CUSTOM_TEXT" && (
+          <div className="space-y-3 rounded-lg border bg-background p-3">
+            <div className="space-y-1.5">
+              <Label htmlFor={customFreqId}>Descreva a frequência relatada</Label>
+              <Textarea
+                id={customFreqId}
+                value={item.texto_frequencia}
+                maxLength={240}
                 required
-                value={time}
-                onChange={(val) =>
-                  change({ ...item, horarios: item.horarios.map((old, n) => (n === i ? maskTime24(val) : old)) })
+                placeholder="Ex.: 08:00 e 20:00 · 1x por semana às segundas · dias alternados"
+                onChange={(event) =>
+                  change({ ...item, texto_frequencia: event.target.value, confirmada: false })
                 }
               />
-              <button
-                type="button"
-                className={btnCompact}
-                onClick={() =>
-                  change({
-                    ...item,
-                    horarios: item.horarios.filter((_, n) => n !== i),
-                  })
-                }
-              >
-                Remover horário {i + 1}
-              </button>
+              <p className="text-xs text-muted-foreground">
+                Horários explícitos (ex.: 08:00 e 20:00) e intervalos padrão são interpretados automaticamente; textos
+                ambíguos exigem confirmação abaixo.
+              </p>
             </div>
-          ))}
-        </div>
-      )}
+            <div className="flex items-start gap-2.5">
+              <Checkbox
+                id={confirmId}
+                checked={item.confirmada}
+                onCheckedChange={(checked) => change({ ...item, confirmada: checked === true })}
+              />
+              <Label htmlFor={confirmId} className="cursor-pointer leading-snug font-normal">
+                Confirmo a redação original quando a frequência não puder ser interpretada automaticamente
+              </Label>
+            </div>
+          </div>
+        )}
 
-      <div className={actionsRow}>
-        <button
+        {item.horarios.length > 0 && (
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            {item.horarios.map((time, i) => (
+              <div className="space-y-2" key={i}>
+                <Field
+                  label={`Horário ${i + 1} (24h HH:MM)`}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="HH:MM"
+                  maxLength={5}
+                  pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                  title="Informe o horário no formato 24h (HH:MM)"
+                  required
+                  value={time}
+                  onChange={(val) =>
+                    change({ ...item, horarios: item.horarios.map((old, n) => (n === i ? maskTime24(val) : old)) })
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() =>
+                    change({
+                      ...item,
+                      horarios: item.horarios.filter((_, n) => n !== i),
+                    })
+                  }
+                >
+                  <Trash2 data-icon="inline-start" />
+                  Remover horário {i + 1}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+
+      <CardFooter className="flex-wrap justify-end gap-2">
+        <Button
           type="button"
-          className={btnSecondary}
+          variant="outline"
+          size="sm"
           disabled={item.horarios.length >= 24}
           onClick={() => change({ ...item, horarios: [...item.horarios, ""] })}
         >
-          + Adicionar horário
-        </button>
-        <button type="button" className={btnSecondary} onClick={remove}>
+          <Clock data-icon="inline-start" />
+          Adicionar horário
+        </Button>
+        <Button type="button" variant="destructive" size="sm" onClick={remove}>
+          <Trash2 data-icon="inline-start" />
           Remover concomitante {index + 1}
-        </button>
-      </div>
-    </fieldset>
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -525,7 +563,7 @@ export function ConcomitantForm({
   change: (value: Concomitants) => void;
 }) {
   return (
-    <>
+    <div className="space-y-4">
       <Field
         label="Situação do uso concomitante"
         value={value.estado}
@@ -539,7 +577,7 @@ export function ConcomitantForm({
         }
       />
       {value.estado === "em_uso" && (
-        <>
+        <div className="space-y-4">
           {value.itens.map((item, index) => (
             <ConcomitantFields
               key={index}
@@ -553,17 +591,18 @@ export function ConcomitantForm({
               remove={() => change({ ...value, itens: value.itens.filter((_, i) => i !== index) })}
             />
           ))}
-          <button
+          <Button
             type="button"
-            className={`${btnSecondary} mt-3`}
+            variant="outline"
             disabled={value.itens.length >= 40}
             onClick={() => change({ ...value, itens: [...value.itens, { ...newItem }] })}
           >
-            + Adicionar concomitante
-          </button>
-        </>
+            <Plus data-icon="inline-start" />
+            Adicionar concomitante
+          </Button>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -581,30 +620,30 @@ export function ConcomitantReview({
   labelMap: Record<string, string>;
 }) {
   return (
-    <>
-      <p className="my-1">{concomitantSummary(value, labelMap)}</p>
+    <div className="space-y-2">
+      <p className="text-sm text-foreground">{concomitantSummary(value, labelMap)}</p>
       {value.itens.map((item, i) => {
         const dose = [item.quantidade_por_tomada, item.unidade_tomada].filter(Boolean).join(" ");
         const allTimes = item.horarios.length ? item.horarios : (item.horarios_sugeridos ?? []);
         return (
-          <details key={i} open className="my-2 rounded-lg border border-border bg-surface-soft p-3">
-            <summary className="cursor-pointer font-bold">{item.entrada_original}</summary>
+          <details key={i} open className="rounded-lg border bg-muted/30 p-3">
+            <summary className="cursor-pointer text-sm font-semibold">{item.entrada_original}</summary>
             <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[12rem_1fr]">
-              <dt className="font-bold text-muted-foreground">Categoria</dt>
+              <dt className="font-medium text-muted-foreground">Categoria</dt>
               <dd className="m-0">{labelMap[item.categoria] ?? item.categoria}</dd>
-              <dt className="font-bold text-muted-foreground">Identificação</dt>
+              <dt className="font-medium text-muted-foreground">Identificação</dt>
               <dd className="m-0">{item.catalogo ? catalogLabel(item.catalogo) : "Registro manual"}</dd>
-              <dt className="font-bold text-muted-foreground">Concentração</dt>
+              <dt className="font-medium text-muted-foreground">Concentração</dt>
               <dd className="m-0">{item.concentracao || "Não informada"}</dd>
               {dose && (
                 <>
-                  <dt className="font-bold text-muted-foreground">Quantidade por tomada</dt>
+                  <dt className="font-medium text-muted-foreground">Quantidade por tomada</dt>
                   <dd className="m-0">{dose}</dd>
                 </>
               )}
-              <dt className="font-bold text-muted-foreground">Horários</dt>
-              <dd className="m-0">{allTimes.join(", ") || "Não informados"}</dd>
-              <dt className="font-bold text-muted-foreground">Frequência</dt>
+              <dt className="font-medium text-muted-foreground">Horários</dt>
+              <dd className="m-0 tabular-nums">{allTimes.join(", ") || "Não informados"}</dd>
+              <dt className="font-medium text-muted-foreground">Frequência</dt>
               <dd className="m-0">
                 {item.texto_frequencia || labelMap[item.frequencia] || item.frequencia}
                 {item.tipo_aprazamento ? ` (${labelMap[item.tipo_aprazamento] ?? item.tipo_aprazamento})` : ""}
@@ -613,6 +652,6 @@ export function ConcomitantReview({
           </details>
         );
       })}
-    </>
+    </div>
   );
 }
