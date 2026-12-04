@@ -1,8 +1,16 @@
 """Motor de roteiros versionados: especificações imutáveis, State, Strategy e Factory."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
+from .concomitants import CONCOMITANT_OPTIONS, normalize_concomitants
 from .domain import InputError
-from .rules import Achado, RegraClinica, formatar_revisao, montar_revisao_padrao
+from .rules import (
+    Achado,
+    GrupoDeRegras,
+    RegraClinica,
+    RegraConcomitantes,
+    formatar_revisao,
+    montar_revisao_padrao,
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +37,13 @@ class RoteiroSpec:
     medicamentos: dict[str, tuple[str, ...]]
     concentracoes: dict[str, tuple[str, ...]]
     travar_percurso_apos_transcricao: bool = True
+    fonte_referencia: str = ""
+    vias_minimas: int = 2
+    limitacoes_padrao: tuple[str, ...] = ()
+    rotulos_percursos: dict[str, str] = field(default_factory=dict)
+    diagnostico: dict = field(default_factory=dict)
+    concomitantes: dict = field(default_factory=dict)
+    rotulos: dict[str, str] = field(default_factory=dict)
 
     @property
     def initial_step(self) -> str:
@@ -40,6 +55,26 @@ class RoteiroSpec:
 
     def opening_regimens(self) -> dict[str, list[str]]:
         return {percurso: list(self.esquemas.get(percurso, ())) for percurso in self.percursos}
+
+    def metadata_payload(self) -> dict:
+        return {
+            "etapas": [
+                {
+                    "codigo": e.codigo,
+                    "rotulo": e.rotulo,
+                    "descricao": e.descricao,
+                    "campos": list(e.campos),
+                    "permite_rag": e.permite_rag,
+                }
+                for e in self.etapas
+            ],
+            "checklist": [{"codigo": k, "rotulo": v} for k, v in self.checklist],
+            "rotulos": {
+                **self.rotulos,
+                **self.rotulos_percursos,
+                **{e.codigo: e.rotulo for e in self.etapas},
+            },
+        }
 
     @classmethod
     def from_record(cls, row: dict, etapas_rows: list[dict] | None = None) -> "RoteiroSpec":
@@ -81,6 +116,13 @@ class RoteiroSpec:
             medicamentos={k: tuple(v) for k, v in definicao["medicamentos"].items()},
             concentracoes={k: tuple(v) for k, v in definicao["concentracoes"].items()},
             travar_percurso_apos_transcricao=bool(definicao.get("travar_percurso_apos_transcricao", True)),
+            fonte_referencia=str(row.get("fonte_referencia") or ""),
+            vias_minimas=int(definicao.get("vias_minimas", 2)),
+            limitacoes_padrao=tuple(definicao.get("limitacoes_padrao", ())),
+            rotulos_percursos={str(k): str(v) for k, v in definicao.get("rotulos_percursos", {}).items()},
+            diagnostico=dict(definicao.get("diagnostico", {})),
+            concomitantes=dict(definicao.get("concomitantes", {})),
+            rotulos={str(k): str(v) for k, v in definicao.get("rotulos", {}).items()},
         )
 
 
@@ -97,12 +139,12 @@ class StepState:
         return list(self.spec.campos)
 
     def allowed_actions(self) -> list[str]:
-        return list(self.all_steps[:min(self.index + 2, len(self.all_steps))])
+        return list(self.all_steps)
 
     def validate_transition(self, change: dict, target_step: str) -> None:
-        if "etapa" in change and set(change) - {"etapa"} - set(self.spec.campos):
+        if set(change) - {"etapa"} - set(self.spec.campos):
             raise InputError("Campos indisponíveis na etapa atual.")
-        if target_step not in self.allowed_actions():
+        if target_step not in self.all_steps[self.index:]:
             raise InputError("Transição de etapa indisponível.")
 
 
@@ -110,7 +152,9 @@ class RoteiroStrategy(Protocol):
     spec: RoteiroSpec
 
     def describe(self, record: dict) -> dict: ...
+    def normalize_field(self, field: str, value, merged: dict): ...
     def validate(self, before: dict, change: dict, after: dict) -> None: ...
+    def validate_correction(self, before: dict, step: str, change: dict, after: dict) -> None: ...
     def evaluate(self, record: dict) -> list[Achado]: ...
     def review(self, record: dict) -> dict[str, list[str]]: ...
 
@@ -128,7 +172,17 @@ class DeclarativeStrategy:
         self._rules = self._build_rules()
 
     def _build_rules(self) -> RegraClinica:
-        return montar_revisao_padrao(self.spec.checklist)
+        rules: list[RegraClinica] = [
+            montar_revisao_padrao(
+                checklist_itens=self.spec.checklist,
+                vias_minimas=self.spec.vias_minimas,
+                limitacoes_padrao=self.spec.limitacoes_padrao,
+                fonte_referencia=self.spec.fonte_referencia,
+            )
+        ]
+        if "concomitantes" in self._states:
+            rules.append(RegraConcomitantes(fonte=self.spec.fonte_referencia))
+        return GrupoDeRegras(rules)
 
     def _state_for(self, step: str) -> StepState:
         state = self._states.get(step)
@@ -136,32 +190,55 @@ class DeclarativeStrategy:
             raise InputError("Etapa indisponível no roteiro.")
         return state
 
+    def normalize_field(self, field: str, value, merged: dict):
+        if field == "concomitantes":
+            return normalize_concomitants(value)
+        if field == "diagnostico":
+            if not isinstance(value, dict):
+                raise InputError("Dados do diagnóstico inválidos.")
+            return value
+        return value
+
     def describe(self, record: dict) -> dict:
         state = self._state_for(record["etapa"])
         kind = record["tipo"]
         locked = self.spec.travar_percurso_apos_transcricao and record["transcrita"]
         tipos = [kind] if locked else list(self.spec.percursos)
         med_names = self.spec.medicamentos.get(kind, ())
+        opcoes: dict = {
+            "esquemas": list(self.spec.esquemas.get(kind, ())),
+            "esquemas_por_percurso": self.spec.opening_regimens(),
+            "medicamentos": {n: list(self.spec.concentracoes.get(n, ())) for n in med_names},
+            "formas": list(self.spec.formas),
+            "tipos": tipos,
+        }
+        if "concomitantes" in self._states:
+            opcoes["concomitantes"] = {**CONCOMITANT_OPTIONS, **self.spec.concomitantes}
         return {
             "campos": state.fields,
             "acoes": state.allowed_actions(),
-            "opcoes": {
-                "esquemas": list(self.spec.esquemas.get(kind, ())),
-                "medicamentos": {n: list(self.spec.concentracoes.get(n, ())) for n in med_names},
-                "formas": list(self.spec.formas),
-                "tipos": tipos,
-            },
+            "opcoes": opcoes,
+            **self.spec.metadata_payload(),
         }
 
     def validate(self, before: dict, change: dict, after: dict) -> None:
         self._state_for(before["etapa"]).validate_transition(change, after["etapa"])
+        self._validate_content(before, after)
+
+    def validate_correction(self, before: dict, step: str, change: dict, after: dict) -> None:
+        origin = self._state_for(step)
+        current = self._state_for(before["etapa"])
+        if origin.index >= current.index or set(change) - set(origin.fields):
+            raise InputError("Selecione respostas de uma etapa anterior para corrigir.")
+        self._validate_content(before, after)
+
+    def _validate_content(self, before: dict, after: dict) -> None:
         allowed = self.describe(before)
         if after["tipo"] not in allowed["opcoes"]["tipos"]:
             raise InputError("Mudança de percurso após transcrição requer definição farmacêutica.")
         regimens = self.spec.esquemas.get(after["tipo"], ())
         if after["esquema"] and after["esquema"] not in regimens:
             raise InputError("Esquema incompatível com o percurso.")
-        # Preserva o texto livre da API anterior; opções conhecidas devem ser compatíveis.
         med_names = self.spec.medicamentos.get(after["tipo"], ())
         for med in after["prescricao"]["medicamentos"]:
             name = med["nome"]
@@ -178,14 +255,16 @@ class DeclarativeStrategy:
         return formatar_revisao(self.evaluate(record))
 
 
-class TuberculosisStrategy(DeclarativeStrategy):
-    """Motor específico de TB/ILTB; ponto de extensão para regras clínicas determinísticas."""
+def _register_default_engines() -> dict[str, type[DeclarativeStrategy]]:
+    from .diseases.tb import TuberculosisStrategy
+
+    return {
+        "declarativo-v1": DeclarativeStrategy,
+        "tb": TuberculosisStrategy,
+    }
 
 
-ENGINES: dict[str, type[DeclarativeStrategy]] = {
-    "declarativo-v1": DeclarativeStrategy,
-    "tb": TuberculosisStrategy,
-}
+ENGINES: dict[str, type[DeclarativeStrategy]] = _register_default_engines()
 
 
 def build_strategy(spec: RoteiroSpec) -> RoteiroStrategy:
@@ -194,71 +273,3 @@ def build_strategy(spec: RoteiroSpec) -> RoteiroStrategy:
     if engine_cls is None:
         raise ValueError(f"Motor de roteiro desconhecido: {spec.motor}")
     return engine_cls(spec)
-
-
-def default_tb_v1_spec() -> RoteiroSpec:
-    """Fixture canônica de TB/ILTB v1 para testes em memória sem banco."""
-    rh = "Rifampicina + Isoniazida"
-    rhz = rh + " + Pirazinamida"
-    rhze = rhz + " + Etambutol"
-    hp = "Isoniazida + Rifapentina"
-    return RoteiroSpec(
-        id="tb-v1",
-        doenca_codigo="tb",
-        versao=1,
-        motor="tb",
-        status="publicado",
-        etapas=(
-            EtapaSpec(
-                "dados",
-                "Dados mínimos",
-                ("tipo", "situacao", "esquema", "idade", "peso"),
-                False,
-                "Informe idade e peso, se estiverem disponíveis.",
-            ),
-            EtapaSpec(
-                "documentos",
-                "Documentos",
-                ("documentos",),
-                False,
-                "Qual é o estado de cada documento apresentado? A ausência permite continuar o registro.",
-            ),
-            EtapaSpec(
-                "prescricao",
-                "Prescrição",
-                ("prescricao",),
-                True,
-                "Transcreva a prescrição e registre os horários prescrito e planejado.",
-            ),
-            EtapaSpec(
-                "revisao",
-                "Revisão",
-                (),
-                True,
-                "Confira o registro, as pendências e as limitações da revisão.",
-            ),
-        ),
-        percursos=("tb", "iltb"),
-        checklist=(
-            ("foto", "Documento com foto"),
-            ("sus", "Cartão do SUS"),
-            ("prescricao", "Prescrição"),
-        ),
-        esquemas={"tb": ("RHZE", "RHZ", "RH"), "iltb": ("3HP", "6H", "9H", "4R")},
-        formas=("Comprimido", "Cápsula", "Suspensão"),
-        medicamentos={
-            "tb": (rhze, rhz, rh, "Rifampicina", "Isoniazida", "Pirazinamida", "Etambutol"),
-            "iltb": ("Isoniazida", "Rifampicina", "Rifapentina", hp),
-        },
-        concentracoes={
-            rhze: ("150/75/400/275 mg",),
-            rhz: ("75/50/150 mg",),
-            rh: ("300/150 mg", "150/75 mg", "75/50 mg"),
-            "Rifampicina": ("300 mg", "20 mg/mL"),
-            "Isoniazida": ("300 mg", "100 mg"),
-            "Pirazinamida": ("500 mg",),
-            "Etambutol": ("400 mg",),
-            "Rifapentina": ("150 mg",),
-            hp: ("300/300 mg",),
-        },
-    )
