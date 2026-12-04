@@ -23,6 +23,7 @@ source = [
   "backend.authx_adapter",
   "backend.concomitants",
   "backend.medicine_names",
+  "backend.cmed_curated",
   "backend.cmed_parser",
 ]
 

@@ -1,245 +1,220 @@
-"""Adaptador PostgreSQL e CLI de importação/busca do catálogo CMED."""
+"""Adaptador PostgreSQL e CLI de importação/busca do catálogo de medicamentos (curadoria SADF + CMED).
+
+Em runtime, a API consulta exclusivamente as tabelas ``catalogo_termo`` e
+``catalogo_apresentacao`` no PostgreSQL — nenhum arquivo CSV é lido em runtime.
+"""
 from __future__ import annotations
 import argparse
 import logging
 import os
-from collections import defaultdict
 from pathlib import Path
 from typing import Protocol
 from sqlalchemy import case, create_engine, func, select
 from sqlalchemy.dialects.postgresql import insert
-from .cmed_parser import build_substance_search_terms, read_csv
-from .medicine_names import principle_key, search_key
-from .schema import (
-    cmed_apresentacao,
-    cmed_produto,
-    cmed_produto_substancia,
-    cmed_substancia,
-)
+from .cmed_curated import canonical_principle_key
+from .cmed_parser import read_csv
+from .medicine_names import search_key
+from .schema import catalogo_apresentacao, catalogo_termo
 
 LOGGER = logging.getLogger(__name__)
 
 
 class CmedCatalog(Protocol):
-    def search(self, phrase: str) -> list[dict]: ...
-
-
-def _upsert(conn, table, rows, keys, *, returning=()):
-    results = []
-    for start in range(0, len(rows), 500):
-        block = rows[start:start + 500]
-        stmt = insert(table).values(block)
-        values = {k: stmt.excluded[k] for k in block[0] if k not in keys}
-        stmt = stmt.on_conflict_do_update(index_elements=keys, set_=values)
-        if returning:
-            results.extend(conn.execute(stmt.returning(*returning)).all())
-        else:
-            conn.execute(stmt)
-    return results
+    def search(self, phrase: str) -> dict: ...
 
 
 def import_catalog(engine, path: Path) -> dict:
+    """Importa o CSV da CMED para o PostgreSQL preservando entradas curadas (origem='curado')."""
     parsed = read_csv(path)
-    products = parsed.products
-    substances = {
-        k: name for product in products.values() for k, name in product["substancias"]
-    }
     with engine.begin() as conn:
         conn.execute(select(func.pg_advisory_xact_lock(90607)))
-        _upsert(
-            conn,
-            cmed_substancia,
-            [{"chave": key, "nome": name, "principio": principle_key(name)} for key, name in substances.items()],
-            ["chave"],
-        )
-        rows = []
-        for key, p in products.items():
-            name_key = search_key(p["nome"])
-            aliases = build_substance_search_terms(p["substancias"])
-            rows.append(
-                dict(
-                    chave=key,
-                    nome=p["nome"],
-                    tipo=p["tipo"],
-                    nome_busca=name_key,
-                    substancias_busca=aliases,
-                    texto_busca=f"{name_key} | {aliases}",
-                )
+        for start in range(0, len(parsed.terms), 500):
+            block = parsed.terms[start:start + 500]
+            stmt = insert(catalogo_termo).values(block)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["termo_busca", "tipo_termo"],
+                set_={
+                    "termo": stmt.excluded.termo,
+                    "principio_ativo": stmt.excluded.principio_ativo,
+                    "principio_busca": stmt.excluded.principio_busca,
+                    "comercializado": stmt.excluded.comercializado,
+                    "hospitalar": stmt.excluded.hospitalar,
+                },
+                where=(catalogo_termo.c.origem != "curado"),
             )
-        ids = dict(_upsert(conn, cmed_produto, rows, ["chave"], returning=(cmed_produto.c.chave, cmed_produto.c.id)))
-        imported_product_ids = list(ids.values())
-        for start in range(0, len(imported_product_ids), 500):
-            batch_ids = imported_product_ids[start:start + 500]
-            conn.execute(
-                cmed_produto_substancia.delete().where(cmed_produto_substancia.c.produto_id.in_(batch_ids))
+            conn.execute(stmt)
+
+        conn.execute(catalogo_apresentacao.update().where(catalogo_apresentacao.c.ativa).values(ativa=False))
+        for start in range(0, len(parsed.presentations), 500):
+            block = parsed.presentations[start:start + 500]
+            stmt = insert(catalogo_apresentacao).values(block)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["principio_busca", "produto_busca", "concentracao", "unidade"],
+                set_={
+                    "forma": stmt.excluded.forma,
+                    "via": stmt.excluded.via,
+                    "ativa": True,
+                },
             )
-        links = []
-        presentations = []
-        for key, p in products.items():
-            product_id = ids[key]
-            links.extend(
-                dict(produto_id=product_id, ordem=i, substancia_chave=s_key)
-                for i, (s_key, _) in enumerate(p["substancias"], 1)
-            )
-            presentations.extend(
-                dict(produto_id=product_id, chave=k, **value) for k, value in p["apresentacoes"].items()
-            )
-        if links:
-            for start in range(0, len(links), 500):
-                conn.execute(cmed_produto_substancia.insert(), links[start:start + 500])
-        conn.execute(cmed_apresentacao.update().where(cmed_apresentacao.c.ativa).values(ativa=False))
-        _upsert(conn, cmed_apresentacao, presentations, ["chave"])
+            conn.execute(stmt)
 
     if parsed.unknown_abbreviations:
         sample = ", ".join(f"{abbr} ({count})" for abbr, count in parsed.unknown_abbreviations.most_common(10))
         LOGGER.warning("CMED ETL: abreviações de apresentação não mapeadas: %s", sample)
 
     return {
-        "produtos": len(products),
-        "substancias": len(substances),
-        "apresentacoes": len(presentations),
-        "sem_concentracao_extraida": sum(not p["concentracao"] for p in presentations),
-        "sem_via_extraida": sum(not p["via"] for p in presentations),
+        "termos": len(parsed.terms),
+        "apresentacoes": len(parsed.presentations),
         "abreviacoes_nao_mapeadas": len(parsed.unknown_abbreviations),
     }
 
 
-def _select_presentations():
-    a, p = cmed_apresentacao.c, cmed_produto.c
-    return select(a.id, a.produto_id, p.nome.label("produto"), p.tipo, a.concentracao, a.forma, a.via).join(
-        cmed_produto, p.id == a.produto_id,
+def _term_priority_order():
+    t = catalogo_termo.c
+    return (
+        case((t.origem == "curado", 0), else_=1),
+        case((t.tipo_termo == "sigla", 0), (t.tipo_termo == "generico", 1), else_=2),
+        t.comercializado.desc(),
+        t.hospitalar.asc(),
+        t.termo.asc(),
+        t.id.asc(),
     )
 
 
-def _load_substances_by_product(conn, product_ids: set[int]) -> dict[int, list[dict]]:
-    substances: dict[int, list[dict]] = defaultdict(list)
-    if not product_ids:
-        return substances
-    s, link = cmed_substancia.c, cmed_produto_substancia.c
-    q = (
-        select(link.produto_id, s.nome, s.principio)
-        .join(cmed_substancia, s.chave == link.substancia_chave)
-        .where(link.produto_id.in_(product_ids))
-        .order_by(link.produto_id, link.ordem)
-    )
-    for row in conn.execute(q):
-        substances[row.produto_id].append({"nome": row.nome, "principio": row.principio})
-    return substances
-
-
-def find_presentations(conn, ids: set[int]) -> dict[int, dict]:
-    if not ids:
-        return {}
-    rows = [
-        dict(row)
-        for row in conn.execute(
-            _select_presentations().where(cmed_apresentacao.c.id.in_(ids), cmed_apresentacao.c.ativa)
-        ).mappings()
-    ]
-    substances = _load_substances_by_product(conn, {row["produto_id"] for row in rows})
-    result = {}
-    for row in rows:
-        product_id = row.pop("produto_id")
-        row["substancias"] = substances[product_id]
-        result[row["id"]] = row
-    return result
-
-
-def search_catalog(engine, phrase: str, *, limit: int = 15) -> list[dict]:
-    """Busca híbrida agrupada por Produto Comercial com suas apresentações consolidadas (CMED §4 e §5.1)."""
+def resolve_term(conn, phrase: str) -> dict | None:
+    """Resolve um termo exato (sigla, genérico ou comercial) diretamente no PostgreSQL."""
     key = search_key(phrase)
-    if len(key) < 3:
-        return []
-    radical = principle_key(phrase)
-    a, p = cmed_apresentacao.c, cmed_produto.c
+    if not key:
+        return None
+    canonical = canonical_principle_key(phrase)
+    t = catalogo_termo.c
+    match_cond = (t.termo_busca == key) | (t.principio_busca == key)
+    if canonical and canonical != key:
+        match_cond = match_cond | (t.principio_busca == canonical)
 
-    prefix = (
-        p.nome_busca.startswith(key)
-        | p.substancias_busca.startswith(key)
-        | p.substancias_busca.like(f"% | {key}%")
-    )
-    exact = (
-        (p.nome_busca == key)
-        | (p.substancias_busca == key)
-        | p.substancias_busca.startswith(f"{key} | ")
-        | p.substancias_busca.endswith(f" | {key}")
-        | p.substancias_busca.like(f"% | {key} | %")
-    )
-    if radical and radical != key and len(radical) >= 3:
-        prefix = (
-            prefix
-            | p.substancias_busca.startswith(radical)
-            | p.substancias_busca.like(f"% | {radical}%")
+    row = conn.execute(
+        select(t.termo, t.termo_busca, t.tipo_termo, t.principio_ativo, t.principio_busca, t.origem)
+        .where(match_cond)
+        .order_by(
+            case((t.termo_busca == key, 0), else_=1),
+            *_term_priority_order(),
         )
-        exact = (
-            exact
-            | (p.substancias_busca == radical)
-            | p.substancias_busca.startswith(f"{radical} | ")
-            | p.substancias_busca.endswith(f" | {radical}")
-            | p.substancias_busca.like(f"% | {radical} | %")
+        .limit(1)
+    ).mappings().one_or_none()
+    return dict(row) if row else None
+
+
+def get_presentations_summary(conn, term_row: dict) -> dict | None:
+    """Agrega concentrações e unidades deduplicadas: por princípio (genérico/sigla) ou por marca (comercial)."""
+    a = catalogo_apresentacao.c
+    is_generic_or_acronym = term_row["tipo_termo"] in ("generico", "sigla")
+
+    rows = []
+    nivel = "generico"
+    if not is_generic_or_acronym:
+        rows = list(
+            conn.execute(
+                select(a.concentracao, a.unidade)
+                .where(a.produto_busca == term_row["termo_busca"], a.ativa)
+                .distinct()
+            ).mappings()
         )
+        if rows:
+            nivel = "comercial"
+
+    if not rows:
+        rows = list(
+            conn.execute(
+                select(a.concentracao, a.unidade)
+                .where(a.principio_busca == term_row["principio_busca"], a.ativa)
+                .distinct()
+            ).mappings()
+        )
+        nivel = "generico"
+
+    if not rows:
+        return None
+
+    concentracoes = sorted({row["concentracao"] for row in rows if row["concentracao"]})
+    unidades = sorted({row["unidade"] for row in rows if row["unidade"]})
+    return {
+        "nivel": nivel,
+        "principio_ativo": term_row["principio_ativo"],
+        "concentracoes": concentracoes,
+        "unidades": unidades,
+    }
+
+
+def search_catalog(engine, phrase: str, *, limit: int = 15) -> dict:
+    """Busca 100% SQL em ``catalogo_termo`` por sigla, genérico ou comercial (curadoria SADF primeiro)."""
+    key = search_key(phrase)
+    if len(key) < 2:
+        return {"sugestoes": [], "apresentacoes": None}
+    canonical = canonical_principle_key(phrase)
+    t = catalogo_termo.c
+
+    exact = (t.termo_busca == key) | (t.principio_busca == key)
+    prefix = t.termo_busca.startswith(key) | t.principio_busca.startswith(key)
+    if canonical and canonical != key and len(canonical) >= 2:
+        exact = exact | (t.principio_busca == canonical)
+        prefix = prefix | t.principio_busca.startswith(canonical)
+
+    where_cond = exact | prefix
+    if len(key) >= 3:
+        where_cond = where_cond | t.termo_busca.bool_op("%>")(key) | t.principio_busca.bool_op("%>")(key)
 
     with engine.begin() as conn:
-        conn.execute(select(func.set_config("pg_trgm.word_similarity_threshold", "0.35", True)))
-        any_comercializado = func.bool_or(a.comercializada).label("comercializado")
-        all_hospitalar = func.bool_and(a.hospitalar).label("restricao_hospitalar")
-        product_query = (
-            select(p.id, p.nome, p.tipo, any_comercializado, all_hospitalar)
-            .join(cmed_apresentacao, a.produto_id == p.id)
-            .where(a.ativa, prefix | p.texto_busca.bool_op("%>")(key))
-            .group_by(p.id)
+        if len(key) >= 3:
+            conn.execute(select(func.set_config("pg_trgm.word_similarity_threshold", "0.35", True)))
+        query = (
+            select(
+                t.termo,
+                t.tipo_termo,
+                t.principio_ativo,
+                t.origem,
+                t.comercializado,
+                t.hospitalar,
+            )
+            .where(where_cond)
             .order_by(
+                case((t.origem == "curado", 0), else_=1),
                 case((exact, 0), (prefix, 1), else_=2),
-                any_comercializado.desc(),
-                all_hospitalar.asc(),
-                func.word_similarity(key, p.texto_busca).desc(),
-                p.nome,
-                p.id,
+                case((t.tipo_termo == "sigla", 0), (t.tipo_termo == "generico", 1), else_=2),
+                t.comercializado.desc(),
+                t.hospitalar.asc(),
+                func.greatest(
+                    func.word_similarity(key, t.termo_busca),
+                    func.word_similarity(key, t.principio_busca),
+                ).desc(),
+                t.termo.asc(),
+                t.id.asc(),
             )
             .limit(limit)
         )
-        product_rows = [dict(row) for row in conn.execute(product_query).mappings()]
-        if not product_rows:
-            return []
-
-        product_ids = {row["id"] for row in product_rows}
-        substances = _load_substances_by_product(conn, product_ids)
-        presentations_by_product: dict[int, list[dict]] = defaultdict(list)
-        pres_query = (
-            select(a.id, a.produto_id, a.concentracao, a.forma, a.via, a.comercializada, a.hospitalar)
-            .where(a.produto_id.in_(product_ids), a.ativa)
-            .order_by(a.comercializada.desc(), a.hospitalar.asc(), a.concentracao, a.forma, a.via, a.id)
-        )
-        for row in conn.execute(pres_query).mappings():
-            presentations_by_product[row["produto_id"]].append(
+        sugestoes = [dict(row) for row in conn.execute(query).mappings()]
+        resolved = resolve_term(conn, phrase)
+        apresentacoes = get_presentations_summary(conn, resolved) if resolved else None
+        return {
+            "sugestoes": sugestoes,
+            "apresentacoes": apresentacoes,
+            "resolvido": (
                 {
-                    "id": row["id"],
-                    "concentracao": row["concentracao"],
-                    "forma": row["forma"],
-                    "via": row["via"],
-                    "comercializada": row["comercializada"],
-                    "hospitalar": row["hospitalar"],
+                    "termo": resolved["termo"],
+                    "tipo_termo": resolved["tipo_termo"],
+                    "principio_ativo": resolved["principio_ativo"],
+                    "origem": resolved["origem"],
                 }
-            )
-        return [
-            {
-                "produto_id": row["id"],
-                "produto": row["nome"],
-                "tipo": row["tipo"],
-                "comercializado": bool(row["comercializado"]),
-                "restricao_hospitalar": bool(row["restricao_hospitalar"]),
-                "substancias": substances[row["id"]],
-                "apresentacoes": presentations_by_product[row["id"]],
-            }
-            for row in product_rows
-        ]
+                if resolved
+                else None
+            ),
+        }
 
 
 class PostgresCmedCatalog:
     def __init__(self, engine):
         self.engine = engine
 
-    def search(self, phrase: str) -> list[dict]:
+    def search(self, phrase: str) -> dict:
         return search_catalog(self.engine, phrase)
 
 

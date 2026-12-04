@@ -1,16 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Field } from "./fields";
 import { maskTime24 } from "./navigation";
 import {
   api,
-  CmedPresentation,
-  CmedProduct,
+  CatalogPresentations,
+  CatalogResolved,
+  CatalogSearchResult,
+  CatalogSuggestion,
   Concomitant,
   ConcomitantOptions,
   Concomitants,
   Diagnosis,
   DiagnosisMeta,
-  Presentation,
 } from "./types";
 import {
   actionsRow,
@@ -162,7 +163,6 @@ export function diagnosisSummary(
 const newItem: Concomitant = {
   categoria: "medicamento",
   entrada_original: "",
-  apresentacao_id: null,
   concentracao: "",
   quantidade_por_tomada: "",
   unidade_tomada: "",
@@ -173,23 +173,15 @@ const newItem: Concomitant = {
   catalogo: null,
 };
 
-function presentationLabel(value: Presentation) {
-  const ingredients = value.substancias.map((item) => item.nome).join(" + ");
-  return [value.produto, ingredients && `(${ingredients})`, value.concentracao, value.forma, value.via]
-    .filter(Boolean)
-    .join(" · ");
-}
+const TERM_KIND_LABEL: Record<CatalogResolved["tipo_termo"], string> = {
+  sigla: "sigla",
+  generico: "genérico",
+  comercial: "comercial",
+};
 
-function toSelectedPresentation(product: CmedProduct, pres: CmedPresentation): Presentation {
-  return {
-    id: pres.id,
-    produto: product.produto,
-    tipo: product.tipo,
-    concentracao: pres.concentracao,
-    forma: pres.forma,
-    via: pres.via,
-    substancias: product.substancias,
-  };
+function catalogLabel(value: CatalogResolved) {
+  const origin = value.origem === "curado" ? "base curada" : "CMED";
+  return `${value.principio_ativo} (${TERM_KIND_LABEL[value.tipo_termo]} · ${origin})`;
 }
 
 function ConcomitantFields({
@@ -207,54 +199,99 @@ function ConcomitantFields({
   remove: () => void;
   index: number;
 }) {
-  const [products, setProducts] = useState<CmedProduct[]>([]);
+  const [suggestions, setSuggestions] = useState<CatalogSuggestion[]>([]);
+  const [presentations, setPresentations] = useState<CatalogPresentations | null>(null);
+  const [resolved, setResolved] = useState<CatalogResolved | null>(item.catalogo);
   const [status, setStatus] = useState("");
-  const [manual, setManual] = useState(false);
+  const datalistId = useId();
+  const concDatalistId = useId();
+  const unitDatalistId = useId();
   const term = item.entrada_original.trim();
-  const canSearch = !manual && item.categoria === "medicamento" && !item.apresentacao_id && term.length >= 3;
+  const canSearch = item.categoria === "medicamento" && term.length >= 2;
 
   useEffect(() => {
     if (!canSearch) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      setStatus("Buscando no catálogo CMED…");
-      api<CmedProduct[]>("catalogo/cmed?q=" + encodeURIComponent(term))
-        .then((matches) => {
+      api<CatalogSearchResult>("catalogo/cmed?q=" + encodeURIComponent(term))
+        .then((result) => {
           if (!active) return;
-          setProducts(matches);
+          setSuggestions(result.sugestoes);
+          setPresentations(result.apresentacoes);
+          setResolved(result.resolvido);
           setStatus(
-            matches.length
-              ? `${matches.length} produto(s) encontrado(s). Selecione a apresentação correspondente.`
-              : "Nenhum produto encontrado na base CMED. Você pode registrar manualmente.",
+            result.sugestoes.length
+              ? ""
+              : "Nenhum item correspondente no catálogo; será mantido como registro manual.",
           );
+          if (result.apresentacoes) {
+            const autoConc =
+              result.apresentacoes.concentracoes.length === 1 && !item.concentracao.trim()
+                ? result.apresentacoes.concentracoes[0]
+                : null;
+            const autoUnit =
+              result.apresentacoes.unidades.length === 1 && !item.unidade_tomada.trim()
+                ? result.apresentacoes.unidades[0]
+                : null;
+            if (autoConc || autoUnit) {
+              change({
+                ...item,
+                concentracao: autoConc ?? item.concentracao,
+                unidade_tomada: autoUnit ?? item.unidade_tomada,
+                catalogo: result.resolvido ?? item.catalogo,
+              });
+            }
+          }
         })
         .catch((error: Error) => {
           if (active) {
-            setProducts([]);
+            setSuggestions([]);
+            setPresentations(null);
             setStatus(error.message);
           }
         });
-    }, 275);
+    }, 250);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canSearch, term]);
 
   function changeSearch(entrada_original: string) {
-    setProducts([]);
-    setStatus("");
+    if (entrada_original.trim().length < 2) {
+      setSuggestions([]);
+      setPresentations(null);
+      setResolved(null);
+      setStatus("");
+    }
     change({
       ...item,
       entrada_original,
-      apresentacao_id: null,
       catalogo: null,
-      concentracao:
-        item.catalogo && item.catalogo.concentracao && item.concentracao === item.catalogo.concentracao
-          ? ""
-          : item.concentracao,
     });
   }
+
+  function pickSuggestion(suggestion: CatalogSuggestion) {
+    const nextResolved: CatalogResolved = {
+      termo: suggestion.termo,
+      tipo_termo: suggestion.tipo_termo,
+      principio_ativo: suggestion.principio_ativo,
+      origem: suggestion.origem,
+    };
+    setResolved(nextResolved);
+    setSuggestions([]);
+    setStatus("");
+    change({
+      ...item,
+      entrada_original: suggestion.termo,
+      catalogo: nextResolved,
+    });
+  }
+
+  const activeCatalog = resolved ?? item.catalogo;
+  const concOptions = presentations?.concentracoes ?? [];
+  const unitOptions = presentations?.unidades ?? [];
 
   return (
     <fieldset className={fieldsetCard}>
@@ -267,13 +304,13 @@ function ConcomitantFields({
           labelMap={labelMap}
           value={item.categoria}
           onChange={(categoria) => {
-            setManual(false);
-            setProducts([]);
+            setSuggestions([]);
+            setPresentations(null);
+            setResolved(null);
             setStatus("");
             change({
               ...item,
               categoria: categoria as Concomitant["categoria"],
-              apresentacao_id: null,
               catalogo: null,
             });
           }}
@@ -286,116 +323,74 @@ function ConcomitantFields({
             maxLength={200}
             required
             autoComplete="off"
-            placeholder={item.categoria === "medicamento" ? "Digite ao menos 3 letras para buscar na CMED" : "Informe o nome"}
+            list={item.categoria === "medicamento" ? datalistId : undefined}
+            placeholder={
+              item.categoria === "medicamento"
+                ? "Digite sigla, genérico ou nome comercial (ex.: DTG, Pantoprazol, Glifage)"
+                : "Informe o nome"
+            }
             onChange={(event) => changeSearch(event.target.value)}
           />
+          {item.categoria === "medicamento" && (
+            <datalist id={datalistId}>
+              {suggestions.map((s) => (
+                <option
+                  key={`${s.tipo_termo}-${s.termo}`}
+                  value={s.termo}
+                  label={`${s.termo} — ${s.principio_ativo} (${TERM_KIND_LABEL[s.tipo_termo]})`}
+                />
+              ))}
+            </datalist>
+          )}
         </label>
       </div>
 
-      {item.catalogo && (
-        <div className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-[0.6rem] border border-success-border bg-success-bg px-3.5 py-3 text-success-fg">
-          <div>
-            <strong>Apresentação vinculada</strong>
-            <p className="mt-1 mb-0">{presentationLabel(item.catalogo)}</p>
-          </div>
-          <button
-            type="button"
-            className={btnCompact}
-            onClick={() => {
-              setManual(false);
-              change({ ...item, apresentacao_id: null, catalogo: null });
-            }}
-          >
-            Trocar seleção
-          </button>
-        </div>
+      {item.categoria === "medicamento" && activeCatalog && (
+        <p className="mt-2 mb-3 rounded-[0.55rem] border border-success-border bg-success-bg px-3 py-2 text-sm text-success-fg">
+          <strong>Princípio ativo identificado:</strong> {catalogLabel(activeCatalog)}
+        </p>
       )}
 
-      {canSearch && (
-        <div className="my-3">
-          <p role="status" className="text-sm text-muted-foreground">
-            {status}
-          </p>
-          {products.length > 0 && (
-            <ul
-              className="mt-2 mb-0 flex max-h-80 list-none flex-col gap-2.5 overflow-y-auto p-0"
-              aria-label="Produtos encontrados no catálogo CMED"
+      {item.categoria === "medicamento" && canSearch && suggestions.length > 0 && !activeCatalog && (
+        <div className="my-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Sugestões do catálogo">
+          {suggestions.slice(0, 8).map((s) => (
+            <button
+              key={`${s.tipo_termo}-${s.termo}`}
+              type="button"
+              className={`${btnCompact} text-left text-xs`}
+              onClick={() => pickSuggestion(s)}
             >
-              {products.map((product) => {
-                const dcb = product.substancias.map((s) => s.nome).join(" + ");
-                return (
-                  <li
-                    className="rounded-[0.65rem] border border-[#cbdce0] bg-[#f9fcfc] px-3.5 py-2.5"
-                    key={product.produto_id}
-                  >
-                    <div className="mb-2 flex flex-col gap-0.5">
-                      <strong>{product.produto}</strong>
-                      {dcb && <span className="text-sm font-semibold text-[#1c4e5b]">{dcb}</span>}
-                      <span className="text-xs text-muted-foreground">
-                        {product.tipo}
-                        {!product.comercializado ? " · Sem comercialização recente" : ""}
-                        {product.restricao_hospitalar ? " · Restrição hospitalar" : ""}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {product.apresentacoes.map((pres) => (
-                        <button
-                          key={pres.id}
-                          type="button"
-                          className={`${btnCompact} text-left text-xs`}
-                          onClick={() => {
-                            const selected = toSelectedPresentation(product, pres);
-                            setProducts([]);
-                            setStatus("");
-                            change({
-                              ...item,
-                              apresentacao_id: pres.id,
-                              catalogo: selected,
-                              concentracao: pres.concentracao || item.concentracao,
-                            });
-                          }}
-                        >
-                          {[pres.concentracao || "Concentração a informar", pres.forma, pres.via]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </button>
-                      ))}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+              <strong>{s.termo}</strong> · {s.principio_ativo} ({TERM_KIND_LABEL[s.tipo_termo]})
+            </button>
+          ))}
         </div>
       )}
 
-      {item.categoria === "medicamento" && !item.catalogo && (
-        <div className="mt-2.5 mb-3.5 flex flex-col items-start gap-1.5">
-          <button
-            type="button"
-            className={btnCompact}
-            onClick={() => {
-              setManual(!manual);
-              setProducts([]);
-              setStatus("");
-            }}
-          >
-            {manual ? "Buscar no catálogo CMED" : "Não encontrei na lista · registrar manualmente"}
-          </button>
-          {manual && (
-            <small className="text-xs text-muted-foreground">
-              Registro manual sinalizado para conferência do princípio ativo.
-            </small>
-          )}
-        </div>
+      {status && (
+        <p role="status" className="my-2 text-xs text-muted-foreground">
+          {status}
+        </p>
       )}
 
       <div className={fieldGrid}>
-        <Field
-          label="Concentração informada"
-          value={item.concentracao}
-          onChange={(concentracao) => change({ ...item, concentracao })}
-        />
+        <label className="block min-w-0 font-bold text-foreground">
+          Concentração informada
+          <input
+            className={inputControl}
+            value={item.concentracao}
+            maxLength={120}
+            list={concOptions.length > 0 ? concDatalistId : undefined}
+            placeholder={concOptions.length > 0 ? "Selecione ou digite a concentração" : ""}
+            onChange={(event) => change({ ...item, concentracao: event.target.value })}
+          />
+          {concOptions.length > 0 && (
+            <datalist id={concDatalistId}>
+              {concOptions.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          )}
+        </label>
         <Field
           label="Frequência informada"
           value={item.frequencia}
@@ -415,11 +410,24 @@ function ConcomitantFields({
           value={item.quantidade_por_tomada ?? ""}
           onChange={(quantidade_por_tomada) => change({ ...item, quantidade_por_tomada })}
         />
-        <Field
-          label="Unidade da tomada (opcional)"
-          value={item.unidade_tomada ?? ""}
-          onChange={(unidade_tomada) => change({ ...item, unidade_tomada })}
-        />
+        <label className="block min-w-0 font-bold text-foreground">
+          Unidade da tomada (opcional)
+          <input
+            className={inputControl}
+            value={item.unidade_tomada ?? ""}
+            maxLength={40}
+            list={unitOptions.length > 0 ? unitDatalistId : undefined}
+            placeholder={unitOptions.length > 0 ? "Selecione ou digite (ex.: comprimido, mL)" : ""}
+            onChange={(event) => change({ ...item, unidade_tomada: event.target.value })}
+          />
+          {unitOptions.length > 0 && (
+            <datalist id={unitDatalistId}>
+              {unitOptions.map((u) => (
+                <option key={u} value={u} />
+              ))}
+            </datalist>
+          )}
+        </label>
       </div>
 
       {item.frequencia === "CUSTOM_TEXT" && (
@@ -585,7 +593,7 @@ export function ConcomitantReview({
               <dt className="font-bold text-muted-foreground">Categoria</dt>
               <dd className="m-0">{labelMap[item.categoria] ?? item.categoria}</dd>
               <dt className="font-bold text-muted-foreground">Identificação</dt>
-              <dd className="m-0">{item.catalogo ? presentationLabel(item.catalogo) : "Registro manual"}</dd>
+              <dd className="m-0">{item.catalogo ? catalogLabel(item.catalogo) : "Registro manual"}</dd>
               <dt className="font-bold text-muted-foreground">Concentração</dt>
               <dd className="m-0">{item.concentracao || "Não informada"}</dd>
               {dose && (

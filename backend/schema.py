@@ -230,51 +230,50 @@ evento_conta = Table(
     Index("evento_conta_alvo", "conta_id", "id"),
 )
 
-cmed_substancia = Table(
-    "cmed_substancia",
-    metadata,
-    Column("chave", Text, primary_key=True),
-    Column("nome", Text, nullable=False),
-    Column("principio", Text, nullable=False),
-)
-
-cmed_produto = Table(
-    "cmed_produto",
+catalogo_termo = Table(
+    "catalogo_termo",
     metadata,
     Column("id", BigInteger, Identity(always=True), primary_key=True),
-    Column("chave", Text, nullable=False, unique=True),
-    Column("nome", Text, nullable=False),
-    Column("tipo", Text, nullable=False),
-    Column("nome_busca", Text, nullable=False),
-    Column("substancias_busca", Text, nullable=False),
-    Column("texto_busca", Text, nullable=False),
-    Index("cmed_produto_trigrama", "texto_busca", postgresql_using="gin",
-          postgresql_ops={"texto_busca": "gin_trgm_ops"}),
+    Column("termo", Text, nullable=False),
+    Column("termo_busca", Text, nullable=False),
+    Column("tipo_termo", Text, nullable=False),
+    Column("principio_ativo", Text, nullable=False),
+    Column("principio_busca", Text, nullable=False),
+    Column("origem", Text, nullable=False),
+    Column("comercializado", Boolean, nullable=False, server_default=text("true")),
+    Column("hospitalar", Boolean, nullable=False, server_default=text("false")),
+    CheckConstraint("tipo_termo IN ('sigla', 'generico', 'comercial')"),
+    CheckConstraint("origem IN ('curado', 'cmed')"),
+    Index("catalogo_termo_unico", "termo_busca", "tipo_termo", unique=True),
+    Index("catalogo_termo_prefixo", "termo_busca", postgresql_ops={"termo_busca": "text_pattern_ops"}),
+    Index("catalogo_termo_principio", "principio_busca", postgresql_ops={"principio_busca": "text_pattern_ops"}),
+    Index("catalogo_termo_trgm", "termo_busca", postgresql_using="gin",
+          postgresql_ops={"termo_busca": "gin_trgm_ops"}),
+    Index("catalogo_termo_principio_trgm", "principio_busca", postgresql_using="gin",
+          postgresql_ops={"principio_busca": "gin_trgm_ops"}),
 )
 
-cmed_produto_substancia = Table(
-    "cmed_produto_substancia",
-    metadata,
-    Column("produto_id", BigInteger, ForeignKey("cmed_produto.id"), primary_key=True),
-    Column("ordem", Integer, primary_key=True),
-    Column("substancia_chave", Text, ForeignKey("cmed_substancia.chave"), nullable=False),
-    CheckConstraint("ordem > 0"),
-)
-
-cmed_apresentacao = Table(
-    "cmed_apresentacao",
+catalogo_apresentacao = Table(
+    "catalogo_apresentacao",
     metadata,
     Column("id", BigInteger, Identity(always=True), primary_key=True),
-    Column("produto_id", BigInteger, ForeignKey("cmed_produto.id"), nullable=False),
-    Column("chave", Text, nullable=False, unique=True),
+    Column("principio_busca", Text, nullable=False),
+    Column("produto_busca", Text, nullable=False, server_default=text("''")),
     Column("concentracao", Text, nullable=False),
+    Column("unidade", Text, nullable=False),
     Column("forma", Text, nullable=False),
     Column("via", Text, nullable=False),
-    Column("comercializada", Boolean, nullable=False),
-    Column("hospitalar", Boolean, nullable=False),
-    Column("ativa", Boolean, nullable=False),
-    Column("fontes", JSONB, nullable=False),
-    Index("cmed_apresentacao_produto", "produto_id"),
+    Column("ativa", Boolean, nullable=False, server_default=text("true")),
+    Index(
+        "catalogo_apresentacao_unica",
+        "principio_busca",
+        "produto_busca",
+        "concentracao",
+        "unidade",
+        unique=True,
+    ),
+    Index("catalogo_apresentacao_principio", "principio_busca"),
+    Index("catalogo_apresentacao_produto", "produto_busca"),
 )
 
 concomitante = Table(
@@ -282,7 +281,6 @@ concomitante = Table(
     metadata,
     Column("atendimento_id", BigInteger, ForeignKey("atendimento.id"), primary_key=True),
     Column("posicao", Integer, primary_key=True),
-    Column("apresentacao_id", BigInteger, ForeignKey("cmed_apresentacao.id")),
     Column("registro", JSONB, nullable=False),
     CheckConstraint("posicao BETWEEN 1 AND 40"),
 )

@@ -194,25 +194,35 @@ def verify_accounts(engine, legacy, password):
 
 
 def verify_cmed(engine, source, worker):
-    first = import_catalog(engine, source)
-    with engine.connect() as conn:
-        count, last = conn.execute(text("SELECT count(*), max(id) FROM cmed_apresentacao WHERE ativa")).one()
-    assert first == import_catalog(engine, source)
-    with engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*), max(id) FROM cmed_apresentacao WHERE ativa")).one() == (count, last)
-
     def search(phrase):
         return worker.request("catalogo/cmed?" + urlencode({"q": phrase}))
 
+    # Base curada SADF já disponível no PostgreSQL antes mesmo da carga CMED
+    dtg = search("DTG")
+    assert any(s["termo"] == "DTG" and s["tipo_termo"] == "sigla" and s["origem"] == "curado" for s in dtg["sugestoes"])
+    assert dtg["resolvido"]["principio_ativo"] == "dolutegravir"
+    glifage = search("Glifage")
+    assert glifage["resolvido"]["principio_ativo"] == "metformina"
+    assert glifage["resolvido"]["origem"] == "curado"
+
+    # Carga CMED idempotente preservando origem='curado'
+    first = import_catalog(engine, source)
+    with engine.connect() as conn:
+        count, last = conn.execute(text("SELECT count(*), max(id) FROM catalogo_apresentacao WHERE ativa")).one()
+    assert first == import_catalog(engine, source)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*), max(id) FROM catalogo_apresentacao WHERE ativa")).one() == (count, last)
+
     baycuten = search("baycuten")
     assert any(
-        [s["principio"] for s in p["substancias"]] == ["dexametasona", "clotrimazol"]
-        for p in baycuten
+        s["termo"] == "BAYCUTEN N" and s["principio_ativo"] == "dexametasona + clotrimazol"
+        for s in baycuten["sugestoes"]
     )
-    assert any("losartana" in {s["principio"] for s in p["substancias"]} for p in search("lozartana"))
-    losartana = next(p for p in search("losartana") if "losartana" in {s["principio"] for s in p["substancias"]})
-    assert losartana["apresentacoes"]
-    return losartana["apresentacoes"][0]
+    assert any(s["principio_ativo"] == "losartana" for s in search("lozartana")["sugestoes"])
+    losartana = search("losartana")
+    assert losartana["apresentacoes"] and losartana["apresentacoes"]["nivel"] == "generico"
+    assert losartana["apresentacoes"]["concentracoes"]
+    return losartana["apresentacoes"]
 
 
 def verify_care(worker, south, presentation, password):
@@ -277,12 +287,12 @@ def verify_care(worker, south, presentation, password):
             },
         },
     )
-    raw = "  lozartana  "
+    raw = "  Glifage XR  "
     items = [
         {
             "categoria": "medicamento",
             "entrada_original": raw,
-            "apresentacao_id": presentation["id"],
+            "concentracao": "500 MG",
             "quantidade_por_tomada": "1",
             "unidade_tomada": "comprimido",
             "horarios": ["08:00"],
@@ -290,14 +300,16 @@ def verify_care(worker, south, presentation, password):
             "texto_frequencia": "08:00 e 20:00",
         }
     ]
-    items.append({**items[0], "entrada_original": "losartana", "frequencia": "1X_DIA", "texto_frequencia": ""})
+    items.append({**items[0], "entrada_original": "Metformina", "frequencia": "1X_DIA", "texto_frequencia": ""})
     reviewed = worker.request(
         path,
         "PATCH",
         {"concomitantes": {"estado": "em_uso", "itens": items}, "etapa": "revisao"},
     )
-    assert any("possível repetição" in p for p in reviewed["revisao"]["pendencias"])
+    assert any("possível repetição de metformina" in p for p in reviewed["revisao"]["pendencias"])
     assert reviewed["concomitantes"]["itens"][0]["entrada_original"] == raw
+    assert reviewed["concomitantes"]["itens"][0]["catalogo"]["principio_ativo"] == "metformina"
+    assert reviewed["concomitantes"]["itens"][0]["catalogo"]["origem"] == "curado"
     assert reviewed["concomitantes"]["itens"][0]["tomadas_por_dia"] == 2.0
     assert reviewed["concomitantes"]["itens"][0]["horarios_sugeridos"] == ["08:00", "20:00"]
 

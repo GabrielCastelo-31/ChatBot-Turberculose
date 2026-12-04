@@ -41,7 +41,6 @@ FREQUENCIES: dict[str, tuple[str | None, float | None, tuple[str, ...]]] = {
 INPUT_KEYS = (
     "categoria",
     "entrada_original",
-    "apresentacao_id",
     "concentracao",
     "quantidade_por_tomada",
     "unidade_tomada",
@@ -137,9 +136,6 @@ def normalize_concomitants(value) -> dict:
         raw = item.get("entrada_original", "")
         if not text_value(raw, f"Concomitante {i}: nome", 200):
             raise InputError(f"Concomitante {i}: informe o nome.")
-        selected = item.get("apresentacao_id")
-        if selected is not None and (type(selected) is not int or not 0 < selected < 2**63 or category != "medicamento"):
-            raise InputError(f"Concomitante {i}: apresentação inválida.")
         concentration = text_value(item.get("concentracao", ""), f"Concomitante {i}: concentração")
         qty = text_value(item.get("quantidade_por_tomada", ""), f"Concomitante {i}: quantidade por tomada", 40)
         unit = text_value(item.get("unidade_tomada", ""), f"Concomitante {i}: unidade da tomada", 40)
@@ -175,7 +171,6 @@ def normalize_concomitants(value) -> dict:
             dict(
                 categoria=category,
                 entrada_original=raw,
-                apresentacao_id=selected,
                 concentracao=concentration,
                 quantidade_por_tomada=qty,
                 unidade_tomada=unit,

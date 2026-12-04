@@ -85,7 +85,6 @@ function makeVisit(overrides: Partial<Visit> = {}): Visit {
         {
           categoria: "medicamento",
           entrada_original: "losartana",
-          apresentacao_id: 1,
           concentracao: "50 MG",
           quantidade_por_tomada: "1",
           unidade_tomada: "comprimido",

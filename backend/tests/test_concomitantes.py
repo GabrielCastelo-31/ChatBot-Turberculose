@@ -1,12 +1,7 @@
-"""Testes unitários de parser CMED, normalização DCB, concomitantes e regra de duplicidade."""
+"""Testes unitários de curadoria SADF, parser CMED, normalização DCB, concomitantes e duplicidade."""
 import pytest
-from backend.cmed_parser import (
-    build_substance_search_terms,
-    clean,
-    parse_presentation,
-    presentation,
-    read_csv,
-)
+from backend.cmed_curated import build_curated_terms, canonical_principle_key
+from backend.cmed_parser import clean, parse_presentation, presentation, read_csv
 from backend.concomitants import interpret, normalize_concomitants
 from backend.domain import InputError
 from backend.medicine_names import extract_principles, principle_key, search_key
@@ -39,11 +34,25 @@ def test_medicine_names_normalizes_general_salts_and_preserves_inorganics():
     ]
 
 
-def test_cmed_parser_preserves_order_tracks_unknowns_and_ignores_package_dose(tmp_path):
+def test_curated_sadf_terms_cover_acronyms_generics_and_brands():
+    terms = build_curated_terms()
+    by_key = {(row["termo_busca"], row["tipo_termo"]): row for row in terms}
+    assert by_key[("dtg", "sigla")]["principio_ativo"] == "dolutegravir"
+    assert by_key[("dtg", "sigla")]["origem"] == "curado"
+    assert by_key[("tdf 3tc", "sigla")]["principio_busca"] == canonical_principle_key("lamivudina + tenofovir")
+    assert by_key[("glifage xr", "comercial")]["principio_ativo"] == "metformina"
+    assert by_key[("pantoprazol", "generico")]["principio_ativo"] == "pantoprazol"
+    assert canonical_principle_key("   ") == ""
+
+
+def test_cmed_parser_extracts_friendly_units_deduplicates_and_tracks_unknowns(tmp_path):
     assert clean("  abc\xa0\xa0def  ") == "abc def"
     assert presentation("10 MG/G + 0,443 MG/G CREM DERM CT BG AL X 40 G") == (
         "10 MG/G + 0,443 MG/G", "Creme dermatológico", "Tópica",
     )
+    assert parse_presentation("50 MG COM REV CT BL AL X 30").unidade == "comprimido"
+    assert parse_presentation("500 MG CAP DURA CT BL X 20").unidade == "cápsula"
+    assert parse_presentation("20 MG/ML SOL INJ SC/IV CT FR X 5 ML").unidade == "mL"
     assert presentation("(3 + 0,03) MG COM REV CT BL AL X 21")[0] == "(3 + 0,03) MG"
     assert presentation("20 MG/ML SOL INJ SC/IV CT FR X 5 ML")[2] == "Parenteral (SC/IV)"
     assert presentation("50 MG COM LIB PROL REV CT BL X 30")[1] == "Comprimido de liberação prolongada (REV)"
@@ -53,22 +62,25 @@ def test_cmed_parser_preserves_order_tracks_unknowns_and_ignores_package_dose(tm
     assert not unknown.forma_reconhecida
     assert "PASTILHA" in unknown.abreviacao_desconhecida
 
-    terms = build_substance_search_terms([("losartana potassica", "LOSARTANA POTÁSSICA")])
-    assert terms == "losartana potassica | losartana"
-
     csv_file = tmp_path / "cmed.csv"
     csv_file.write_text(
         "SUBSTÂNCIA;PRODUTO;APRESENTAÇÃO;TIPO DE PRODUTO (STATUS DO PRODUTO);"
         "RESTRIÇÃO HOSPITALAR;REGISTRO;EAN 1;CÓDIGO GGREM;CLASSE TERAPÊUTICA;COMERCIALIZAÇÃO 2025\n"
         '"ZIDOVUDINA;LAMIVUDINA";BIOTESTE;300 MG + 150 MG COM REV CT BL X 60;Novo;Não;1;2;3;ARV;Sim\n'
+        '"ZIDOVUDINA;LAMIVUDINA";BIOTESTE;300 MG + 150 MG COM REV CT BL X 30;Novo;Não;1;2;3;ARV;Sim\n'
         "PARACETAMOL;PASTILHA X;500 MG PASTILHA NOVA CT CX X 10;Similar;Sim;4;5;6;ANALG;Não\n"
         ";SEM PRODUTO;10 MG COM;Genérico;Não;7;8;9;X;Sim\n",
         encoding="utf-8-sig",
     )
     parsed = read_csv(csv_file)
-    bio = next(p for p in parsed.products.values() if p["nome"] == "BIOTESTE")
-    # Ordem do CSV preservada (ZIDOVUDINA antes de LAMIVUDINA, não alfabética)
-    assert [name for _, name in bio["substancias"]] == ["ZIDOVUDINA", "LAMIVUDINA"]
+    bio = next(t for t in parsed.terms if t["termo"] == "BIOTESTE" and t["tipo_termo"] == "comercial")
+    assert bio["principio_ativo"] == "zidovudina + lamivudina"
+    assert bio["comercializado"] is True and bio["hospitalar"] is False
+    # Caixas X 60 e X 30 deduplicadas em 1 apresentação clínica (concentracao + unidade)
+    bio_pres = [p for p in parsed.presentations if p["produto_busca"] == "bioteste"]
+    assert len(bio_pres) == 1
+    assert bio_pres[0]["concentracao"] == "300 MG + 150 MG"
+    assert bio_pres[0]["unidade"] == "comprimido"
     assert parsed.unknown_abbreviations["PASTILHA NOVA"] == 1
 
     bad_headers = tmp_path / "bad.csv"
@@ -142,7 +154,6 @@ def test_concomitants_normalization_and_validation():
         {"estado": "em_uso", "itens": [{"invalido": 1}]},
         {"estado": "em_uso", "itens": [item(categoria="x")]},
         {"estado": "em_uso", "itens": [item(entrada_original="   ")]},
-        {"estado": "em_uso", "itens": [item(categoria="alimento", apresentacao_id=1)]},
         {"estado": "em_uso", "itens": [item(horarios=["25:00"])]},
         {"estado": "em_uso", "itens": [item(confirmada="sim")]},
         {"estado": "em_uso", "itens": [item(frequencia="CUSTOM_TEXT", texto_frequencia="   ")]},
@@ -152,30 +163,35 @@ def test_concomitants_normalization_and_validation():
             normalize_concomitants(bad)
 
 
-def test_duplicate_detection_covers_free_text_manual_items_and_preserves_prescription_origin():
+def test_duplicate_detection_covers_curated_cmed_and_manual_items():
     rule = RegraConcomitantes(fonte="Protocolo TB/ILTB")
     record = {
         "prescricao": {"medicamentos": [{"nome": "Rifampicina + Isoniazida"}, {"nome": "Cloridrato de Piridoxina"}]},
         "concomitantes": normalize_concomitants({
             "estado": "em_uso",
             "itens": [
-                item(apresentacao_id=1, horarios=["08:00"]),
-                item(apresentacao_id=2, horarios=["08:00"]),
+                item(entrada_original="Rifaldin", concentracao="300 mg", horarios=["08:00"]),
+                item(entrada_original="Rifocina", concentracao="300 mg", horarios=["08:00"]),
                 item(entrada_original="Piridoxina 50 mg", concentracao="50 mg", horarios=["08:00"]),
                 item(categoria="alimento", entrada_original="Leite", frequencia="SOS"),
             ],
         }),
     }
     record["concomitantes"]["itens"][0]["catalogo"] = {
-        "substancias": [{"principio": "rifampicina"}], "concentracao": "300 mg",
+        "termo": "Rifaldin",
+        "tipo_termo": "comercial",
+        "principio_ativo": "rifampicina",
+        "origem": "curado",
     }
     record["concomitantes"]["itens"][1]["catalogo"] = {
-        "substancias": [{"principio": "rifampicina"}], "concentracao": "300 mg",
+        "termo": "Rifocina",
+        "tipo_termo": "comercial",
+        "principio_ativo": "rifampicina",
+        "origem": "curado",
     }
     results = rule.avaliar(record)
     repeats = [f for f in results if f.regra_id == "CONC-REPETICAO"]
     assert len(repeats) == 3
-    # Mesmo na segunda repetição, a origem original "prescrição" não é sobrescrita
     assert all("com prescrição." in f.mensagem for f in repeats)
     assert any(f.regra_id == "CONC-IDENTIFICAR" for f in results)
     assert any(f.regra_id == "CONC-INTERACOES-PENDENTE" for f in results)

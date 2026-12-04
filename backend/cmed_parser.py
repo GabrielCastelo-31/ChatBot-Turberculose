@@ -1,43 +1,49 @@
-"""Parser puro da tabela CMED/Anvisa (sem dependência de banco de dados)."""
+"""Parser puro da tabela CMED/Anvisa para carga em banco (ETL offline, sem leitura em runtime)."""
 from __future__ import annotations
 import csv
 import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from .cmed_curated import canonical_principle_key
 from .medicine_names import principle_key, search_key
 
-FORMS = {
-    "COM LIB PROL": ("Comprimido de liberação prolongada", "Oral"),
-    "COM ORODISP": ("Comprimido orodispersível", "Oral"),
-    "COM MAST": ("Comprimido mastigável", "Oral"),
-    "COM REV": ("Comprimido revestido", "Oral"),
-    "COM": ("Comprimido", "Oral"),
-    "CAP DURA": ("Cápsula dura", "Oral"),
-    "CAP MOLE": ("Cápsula mole", "Oral"),
-    "CAP": ("Cápsula", "Oral"),
-    "XPE": ("Xarope", "Oral"),
-    "SOL OR": ("Solução oral", "Oral"),
-    "SUS OR": ("Suspensão oral", "Oral"),
-    "SOL GOT": ("Solução em gotas", "Oral"),
-    "CREM DERM": ("Creme dermatológico", "Tópica"),
-    "POM DERM": ("Pomada dermatológica", "Tópica"),
-    "GEL DERM": ("Gel dermatológico", "Tópica"),
-    "SOL TOP": ("Solução tópica", "Tópica"),
-    "PO LIOF SOL INJ": ("Pó liofilizado para solução injetável", "Parenteral"),
-    "SOL INJ": ("Solução injetável", "Parenteral"),
-    "SUS INJ": ("Suspensão injetável", "Parenteral"),
-    "SOL OFT": ("Solução oftálmica", "Oftálmica"),
-    "SUS OFT": ("Suspensão oftálmica", "Oftálmica"),
-    "COL": ("Colírio", "Oftálmica"),
-    "SOL NAS": ("Solução nasal", "Nasal"),
-    "SPR NAS": ("Spray nasal", "Nasal"),
-    "AER OR": ("Aerossol oral", "Inalatória"),
-    "PO INAL": ("Pó para inalação", "Inalatória"),
-    "SOL INAL": ("Solução para inalação", "Inalatória"),
-    "SUP": ("Supositório", "Retal"),
-    "CREM VAG": ("Creme vaginal", "Vaginal"),
-    "OVL": ("Óvulo", "Vaginal"),
+# Abreviação Anvisa -> (Forma expandida, Via inferida, Unidade posológica amigável)
+FORMS: dict[str, tuple[str, str, str]] = {
+    "COM LIB PROL": ("Comprimido de liberação prolongada", "Oral", "comprimido"),
+    "COM ORODISP": ("Comprimido orodispersível", "Oral", "comprimido"),
+    "COM MAST": ("Comprimido mastigável", "Oral", "comprimido"),
+    "COM REV": ("Comprimido revestido", "Oral", "comprimido"),
+    "COM": ("Comprimido", "Oral", "comprimido"),
+    "DRG": ("Drágea", "Oral", "drágea"),
+    "CAP DURA": ("Cápsula dura", "Oral", "cápsula"),
+    "CAP MOLE": ("Cápsula mole", "Oral", "cápsula"),
+    "CAP": ("Cápsula", "Oral", "cápsula"),
+    "GRAN": ("Granulado", "Oral", "sachê"),
+    "PO EFEV": ("Pó efervescente", "Oral", "sachê"),
+    "XPE": ("Xarope", "Oral", "mL"),
+    "SOL OR": ("Solução oral", "Oral", "mL"),
+    "SUS OR": ("Suspensão oral", "Oral", "mL"),
+    "SOL GOT": ("Solução em gotas", "Oral", "gota"),
+    "CREM DERM": ("Creme dermatológico", "Tópica", "g"),
+    "POM DERM": ("Pomada dermatológica", "Tópica", "g"),
+    "GEL DERM": ("Gel dermatológico", "Tópica", "g"),
+    "SOL TOP": ("Solução tópica", "Tópica", "mL"),
+    "PO LIOF SOL INJ": ("Pó liofilizado para solução injetável", "Parenteral", "mL"),
+    "SOL INJ": ("Solução injetável", "Parenteral", "mL"),
+    "SUS INJ": ("Suspensão injetável", "Parenteral", "mL"),
+    "SOL OFT": ("Solução oftálmica", "Oftálmica", "gota"),
+    "SUS OFT": ("Suspensão oftálmica", "Oftálmica", "gota"),
+    "COL": ("Colírio", "Oftálmica", "gota"),
+    "SOL NAS": ("Solução nasal", "Nasal", "jato"),
+    "SPR NAS": ("Spray nasal", "Nasal", "jato"),
+    "AER OR": ("Aerossol oral", "Inalatória", "jato"),
+    "PO INAL": ("Pó para inalação", "Inalatória", "jato"),
+    "SOL INAL": ("Solução para inalação", "Inalatória", "jato"),
+    "ADES": ("Adesivo transdérmico", "Transdérmica", "adesivo"),
+    "SUP": ("Supositório", "Retal", "supositório"),
+    "CREM VAG": ("Creme vaginal", "Vaginal", "g"),
+    "OVL": ("Óvulo", "Vaginal", "óvulo"),
 }
 FORM_RE = re.compile(r"\b(" + "|".join(sorted(FORMS, key=len, reverse=True)) + r")\b")
 PACKAGE_RE = re.compile(r"\b(?:CT|CX|FR|BG|X\s+\d)\b")
@@ -50,18 +56,14 @@ HEADERS = {
     "SUBSTÂNCIA",
     "PRODUTO",
     "APRESENTAÇÃO",
-    "TIPO DE PRODUTO (STATUS DO PRODUTO)",
     "RESTRIÇÃO HOSPITALAR",
-    "REGISTRO",
-    "EAN 1",
-    "CÓDIGO GGREM",
-    "CLASSE TERAPÊUTICA",
 }
 
 
 @dataclass(frozen=True)
 class ParsedPresentation:
     concentracao: str
+    unidade: str
     forma: str
     via: str
     forma_reconhecida: bool
@@ -70,7 +72,8 @@ class ParsedPresentation:
 
 @dataclass(frozen=True)
 class ParsedCatalog:
-    products: dict[str, dict]
+    terms: list[dict]
+    presentations: list[dict]
     unknown_abbreviations: Counter[str]
 
 
@@ -88,14 +91,14 @@ def parse_presentation(value: str) -> ParsedPresentation:
         remainder = STRENGTH.sub(" ", before_package)
         remainder = clean(re.sub(r"[+()]", " ", remainder))
         unknown = " ".join(remainder.split()[:3])
-        return ParsedPresentation(strength, before_package, "", False, unknown)
-    form, route = FORMS[form_match.group()]
+        return ParsedPresentation(strength, "", before_package, "", False, unknown)
+    form, route, unit = FORMS[form_match.group()]
     suffix = before_package[form_match.end():].strip()
     if route == "Parenteral" and re.fullmatch(r"(?:SC|IV|IM|EV)(?:\s*[/+]\s*(?:SC|IV|IM|EV))*", suffix):
         route = f"Parenteral ({suffix})"
     elif suffix:
         form = f"{form} ({suffix})"
-    return ParsedPresentation(strength, form, route, True)
+    return ParsedPresentation(strength, unit, form, route, True)
 
 
 def presentation(value: str) -> tuple[str, str, str]:
@@ -103,19 +106,30 @@ def presentation(value: str) -> tuple[str, str, str]:
     return parsed.concentracao, parsed.forma, parsed.via
 
 
-def build_substance_search_terms(substances: list[tuple[str, str]]) -> str:
-    """Inclui tanto a chave normalizada completa quanto o radical ativo (DCB) na busca."""
-    terms: list[str] = []
-    for key, name in substances:
-        for candidate in (key, principle_key(name)):
-            if candidate and candidate not in terms:
-                terms.append(candidate)
-    return " | ".join(terms)
+def _clean_principle_from_csv(raw_substance: str) -> tuple[str, str]:
+    parts: list[str] = []
+    for raw_part in (raw_substance or "").split(";"):
+        part = clean(raw_part)
+        if not part:
+            continue
+        stem = principle_key(part)
+        if stem and stem not in parts:
+            parts.append(stem)
+    if not parts:
+        return "", ""
+    display = " + ".join(parts)
+    return display, canonical_principle_key(display)
+
+
+def _display_generic(principle: str) -> str:
+    return " + ".join(part.strip().capitalize() for part in principle.split("+") if part.strip())
 
 
 def read_csv(path: Path) -> ParsedCatalog:
-    products: dict[str, dict] = {}
+    terms_by_key: dict[tuple[str, str], dict] = {}
+    presentations_by_key: dict[tuple[str, str, str, str], dict] = {}
     unknown_abbreviations: Counter[str] = Counter()
+
     with path.open(encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source, delimiter=";")
         availability = next((field for field in reader.fieldnames or [] if field.startswith("COMERCIALIZAÇÃO ")), None)
@@ -123,62 +137,75 @@ def read_csv(path: Path) -> ParsedCatalog:
             raise ValueError("O arquivo não contém as colunas esperadas da tabela CMED.")
         for row in reader:
             name = clean(row["PRODUTO"])
-            if not name or not row["APRESENTAÇÃO"]:
+            raw_pres = clean(row["APRESENTAÇÃO"])
+            if not name or not raw_pres:
                 continue
-            kind = clean(row["TIPO DE PRODUTO (STATUS DO PRODUTO)"])
-            ordered_substances: list[tuple[str, str]] = []
-            seen_keys: set[str] = set()
-            for part in (row["SUBSTÂNCIA"] or "").split(";"):
-                substance = clean(part)
-                if not substance:
-                    continue
-                s_key = search_key(substance)
-                if s_key and s_key not in seen_keys:
-                    seen_keys.add(s_key)
-                    ordered_substances.append((s_key, substance))
-            product_key = "|".join([search_key(name), search_key(kind), *sorted(seen_keys)])
-            product = products.setdefault(
-                product_key,
-                {
-                    "nome": name,
-                    "tipo": kind,
-                    "substancias": ordered_substances,
-                    "apresentacoes": {},
-                },
-            )
-            raw = clean(row["APRESENTAÇÃO"])
-            parsed = parse_presentation(raw)
+            principle_display, principle_search = _clean_principle_from_csv(row["SUBSTÂNCIA"] or "")
+            if not principle_search:
+                continue
+
+            commercialized = search_key(row[availability] or "") == "sim"
+            hospital_only = search_key(row["RESTRIÇÃO HOSPITALAR"] or "") != "nao"
+
+            generic_label = _display_generic(principle_display)
+            generic_key = search_key(generic_label)
+            if generic_key:
+                g_row = terms_by_key.setdefault(
+                    (generic_key, "generico"),
+                    {
+                        "termo": generic_label,
+                        "termo_busca": generic_key,
+                        "tipo_termo": "generico",
+                        "principio_ativo": principle_display,
+                        "principio_busca": principle_search,
+                        "origem": "cmed",
+                        "comercializado": False,
+                        "hospitalar": True,
+                    },
+                )
+                g_row["comercializado"] |= commercialized
+                g_row["hospitalar"] &= hospital_only
+
+            product_key = search_key(name)
+            if product_key and product_key != generic_key:
+                c_row = terms_by_key.setdefault(
+                    (product_key, "comercial"),
+                    {
+                        "termo": name,
+                        "termo_busca": product_key,
+                        "tipo_termo": "comercial",
+                        "principio_ativo": principle_display,
+                        "principio_busca": principle_search,
+                        "origem": "cmed",
+                        "comercializado": False,
+                        "hospitalar": True,
+                    },
+                )
+                c_row["comercializado"] |= commercialized
+                c_row["hospitalar"] &= hospital_only
+
+            parsed = parse_presentation(raw_pres)
             if not parsed.forma_reconhecida and parsed.abreviacao_desconhecida:
                 unknown_abbreviations[parsed.abreviacao_desconhecida] += 1
-            key = "|".join([
-                product_key,
-                parsed.concentracao.casefold(),
-                parsed.forma.casefold(),
-                parsed.via.casefold(),
-            ])
-            clinical = product["apresentacoes"].setdefault(
-                key,
-                {
-                    "concentracao": parsed.concentracao,
-                    "forma": parsed.forma,
-                    "via": parsed.via,
-                    "comercializada": False,
-                    "hospitalar": True,
-                    "ativa": True,
-                    "fontes": [],
-                },
-            )
-            clinical["comercializada"] |= search_key(row[availability] or "") == "sim"
-            clinical["hospitalar"] &= search_key(row["RESTRIÇÃO HOSPITALAR"] or "") != "nao"
-            clinical["fontes"].append(
-                {
-                    "apresentacao": raw,
-                    "registro": clean(row["REGISTRO"]),
-                    "ean": clean(row["EAN 1"]),
-                    "ggrem": clean(row["CÓDIGO GGREM"]),
-                    "classe": clean(row["CLASSE TERAPÊUTICA"]),
-                }
-            )
-    if not products:
+            if parsed.concentracao or parsed.unidade:
+                pres_key = (principle_search, product_key, parsed.concentracao, parsed.unidade)
+                presentations_by_key.setdefault(
+                    pres_key,
+                    {
+                        "principio_busca": principle_search,
+                        "produto_busca": product_key,
+                        "concentracao": parsed.concentracao,
+                        "unidade": parsed.unidade,
+                        "forma": parsed.forma,
+                        "via": parsed.via,
+                        "ativa": True,
+                    },
+                )
+
+    if not terms_by_key:
         raise ValueError("A tabela CMED não contém produtos importáveis.")
-    return ParsedCatalog(products=products, unknown_abbreviations=unknown_abbreviations)
+    return ParsedCatalog(
+        terms=list(terms_by_key.values()),
+        presentations=list(presentations_by_key.values()),
+        unknown_abbreviations=unknown_abbreviations,
+    )

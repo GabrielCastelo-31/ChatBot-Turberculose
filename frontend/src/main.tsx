@@ -177,7 +177,6 @@ function visitChanges(visit: Visit, saved: Visit, fields: string[]) {
           itens: visit.concomitantes.itens.map((item) => ({
             categoria: item.categoria,
             entrada_original: item.entrada_original,
-            apresentacao_id: item.apresentacao_id,
             concentracao: item.concentracao,
             quantidade_por_tomada: item.quantidade_por_tomada ?? "",
             unidade_tomada: item.unidade_tomada ?? "",

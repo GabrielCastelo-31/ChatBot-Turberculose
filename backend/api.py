@@ -68,7 +68,6 @@ class Diagnosis(Model):
 class Concomitant(Model):
     categoria: Literal["medicamento", "alimento", "produto_saude"]
     entrada_original: str = Field(max_length=200)
-    apresentacao_id: int | None = Field(default=None, gt=0, lt=2**63)
     concentracao: str = ""
     quantidade_por_tomada: str = Field(default="", max_length=40)
     unidade_tomada: str = Field(default="", max_length=40)
@@ -238,7 +237,7 @@ def opening_options(request: Request, doenca: str | None = None):
 @app.get("/api/catalogo/cmed")
 def cmed_search(
     request: Request,
-    q: str = Query(min_length=3, max_length=120),
+    q: str = Query(min_length=2, max_length=120),
     actor: Professional = Depends(clinical_user),
 ):
     return request.app.state.cmed.search(q)

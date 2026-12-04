@@ -76,44 +76,38 @@ export type ConcomitantOptions = {
   frequencias: string[];
 };
 
-export type SubstanceRef = {
-  nome: string;
-  principio: string;
-};
-
-export type CmedPresentation = {
-  id: number;
-  concentracao: string;
-  forma: string;
-  via: string;
-  comercializada: boolean;
+export type CatalogSuggestion = {
+  termo: string;
+  tipo_termo: "sigla" | "generico" | "comercial";
+  principio_ativo: string;
+  origem: "curado" | "cmed";
+  comercializado: boolean;
   hospitalar: boolean;
 };
 
-export type CmedProduct = {
-  produto_id: number;
-  produto: string;
-  tipo: string;
-  comercializado: boolean;
-  restricao_hospitalar: boolean;
-  substancias: SubstanceRef[];
-  apresentacoes: CmedPresentation[];
+export type CatalogPresentations = {
+  nivel: "generico" | "comercial";
+  principio_ativo: string;
+  concentracoes: string[];
+  unidades: string[];
 };
 
-export type Presentation = {
-  id: number;
-  produto: string;
-  tipo: string;
-  concentracao: string;
-  forma: string;
-  via: string;
-  substancias: SubstanceRef[];
+export type CatalogResolved = {
+  termo: string;
+  tipo_termo: "sigla" | "generico" | "comercial";
+  principio_ativo: string;
+  origem: "curado" | "cmed";
+};
+
+export type CatalogSearchResult = {
+  sugestoes: CatalogSuggestion[];
+  apresentacoes: CatalogPresentations | null;
+  resolvido: CatalogResolved | null;
 };
 
 export type Concomitant = {
   categoria: "medicamento" | "alimento" | "produto_saude";
   entrada_original: string;
-  apresentacao_id: number | null;
   concentracao: string;
   quantidade_por_tomada: string;
   unidade_tomada: string;
@@ -121,7 +115,7 @@ export type Concomitant = {
   frequencia: string;
   texto_frequencia: string;
   confirmada: boolean;
-  catalogo: Presentation | null;
+  catalogo: CatalogResolved | null;
   horarios_sugeridos?: string[];
   ancoras_agenda?: string[];
   tipo_aprazamento?: string | null;

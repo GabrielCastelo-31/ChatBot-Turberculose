@@ -236,8 +236,12 @@ class RegraConcomitantes:
         for i, item in enumerate(concomitants["itens"], 1):
             label = f"Concomitante {i}"
             if item["categoria"] == "medicamento":
-                substances = (item.get("catalogo") or {}).get("substancias", [])
-                if substances:
+                catalog = item.get("catalogo") or {}
+                principio_ativo = catalog.get("principio_ativo", "")
+                substances = catalog.get("substancias", [])
+                if principio_ativo:
+                    principles = sorted(extract_principles(principio_ativo))
+                elif substances:
                     principles = sorted({s["principio"] for s in substances if s.get("principio")})
                 else:
                     findings.append(

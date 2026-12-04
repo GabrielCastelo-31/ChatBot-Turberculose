@@ -2,7 +2,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from .access_repository import require_approved
-from .cmed import find_presentations
+from .cmed import resolve_term
 from .domain import (
     MED_KEYS,
     ConflictError,
@@ -239,13 +239,13 @@ class PostgresRepository:
             prescription["medicamentos"] = [dict(row) for row in conn.execute(q.order_by(self.med.c.posicao)).mappings()]
         record["prescricao"] = prescription
         items = conn.execute(
-            select(concomitante.c.apresentacao_id, concomitante.c.registro)
+            select(concomitante.c.registro)
             .where(concomitante.c.atendimento_id == visit_db_id)
             .order_by(concomitante.c.posicao)
         )
         record["concomitantes"] = {
             "estado": visit["estado_concomitantes"],
-            "itens": [{**row.registro, "apresentacao_id": row.apresentacao_id} for row in items],
+            "itens": [dict(row.registro) for row in items],
         }
         return visit_db_id, record
 
@@ -314,19 +314,20 @@ class PostgresRepository:
             return after
 
     def _concomitants(self, conn, visit_db_id, before, after):
-        existing = {item["apresentacao_id"]: item["catalogo"] for item in before["itens"] if item["apresentacao_id"]}
-        selected = {item["apresentacao_id"] for item in after["itens"] if item["apresentacao_id"]}
-        if missing := selected - existing.keys():
-            existing.update(find_presentations(conn, missing))
-            if missing - existing.keys():
-                raise InputError("Apresentação indisponível. Selecione novamente ou registre manualmente.")
         rows = []
         for i, item in enumerate(after["itens"], 1):
-            item["catalogo"] = existing.get(item["apresentacao_id"])
-            stored = {key: value for key, value in item.items() if key != "apresentacao_id"}
-            rows.append(
-                dict(atendimento_id=visit_db_id, posicao=i, apresentacao_id=item["apresentacao_id"], registro=stored)
+            resolved = resolve_term(conn, item["entrada_original"]) if item["categoria"] == "medicamento" else None
+            item["catalogo"] = (
+                {
+                    "termo": resolved["termo"],
+                    "tipo_termo": resolved["tipo_termo"],
+                    "principio_ativo": resolved["principio_ativo"],
+                    "origem": resolved["origem"],
+                }
+                if resolved
+                else None
             )
+            rows.append(dict(atendimento_id=visit_db_id, posicao=i, registro=dict(item)))
         if before != after:
             conn.execute(concomitante.delete().where(concomitante.c.atendimento_id == visit_db_id))
             if rows:
