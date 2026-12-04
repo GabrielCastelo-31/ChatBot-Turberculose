@@ -8,7 +8,7 @@ import {
   planStepNavigation,
   summarizeStepAnswer,
 } from "./navigation";
-import { EtapaMeta, Visit } from "./types";
+import { EtapaMeta, Visit } from "./models";
 
 const STEPS = ["dados", "diagnostico", "documentos", "prescricao", "concomitantes", "revisao"];
 

@@ -22,5 +22,5 @@ Sistema de apoio ao atendimento de TB/ILTB para farmacêuticos e pacientes reais
 ## Convenções do projeto
 
 - **Backend:** execute comandos Python a partir da raiz do repositório; dependências de desenvolvimento estão em `backend/requirements-dev.txt` e testes em `backend/tests/`.
-- **Frontend:** componentes oficiais `shadcn/ui` (`base-nova` / `@base-ui/react` em `frontend/src/components/ui/`) com Tailwind CSS 4 (`frontend/src/style.css`), notificações via `react-toastify` (`frontend/src/toast.tsx`, compatível com CSP `default-src 'self'`), datas em `dd/mm/aaaa` e horários em 24h `HH:MM`.
+- **Frontend:** arquitetura hexagonal em `frontend/src/` (`domain/`, `adapters/`, `presentation/`), componentes oficiais `shadcn/ui` (`base-nova` / `@base-ui/react` em `frontend/src/components/ui/`) com Tailwind CSS 4 (`frontend/src/style.css`), notificações via `react-toastify` (`frontend/src/adapters/notifications/toast.tsx`, compatível com CSP `default-src 'self'`), datas em `dd/mm/aaaa` e horários em 24h `HH:MM`.
 - **Contas de desenvolvimento:** provisione exclusivamente via `.env` + `scripts/seed-dev-accounts.sh` (`make seed-dev`), mantendo credenciais fora do código Python e React.

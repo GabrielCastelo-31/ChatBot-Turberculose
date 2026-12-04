@@ -34,8 +34,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Separator } from "@/components/ui/separator";
-import { dismissErrorToast, notifyError } from "./toast";
-import { ApiError, api, clearPendingRequest } from "./types";
+import { ApiError, api, clearPendingRequest } from "@/adapters/http/client";
+import { dismissErrorToast, notifyError } from "@/adapters/notifications/toast";
 
 type Privacy = { versao: string; aviso: string; canal: string };
 type Unit = { codigo: string; nome: string };

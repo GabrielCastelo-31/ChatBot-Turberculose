@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("cliente da API", () => {
-  let api: typeof import("./types").api;
-  let clearPendingRequest: typeof import("./types").clearPendingRequest;
+  let api: typeof import("./client").api;
+  let clearPendingRequest: typeof import("./client").clearPendingRequest;
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(async () => {
     vi.resetModules();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
-    ({ api, clearPendingRequest } = await import("./types"));
+    ({ api, clearPendingRequest } = await import("./client"));
   });
 
   afterEach(() => vi.unstubAllGlobals());

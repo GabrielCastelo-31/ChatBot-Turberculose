@@ -6,8 +6,8 @@ Sistema de apoio ao atendimento farmacêutico de TB e ILTB, destinado ao uso por
 
 ```mermaid
 flowchart TB
-    subgraph FRONT["Frontend (frontend/)"]
-        UI["src/components/ui/ (shadcn base-nova)\nsrc/access.tsx + src/sidebar.tsx + src/main.tsx\nsrc/clinical-fields.tsx + src/fields.tsx + src/toast.tsx"] --> NAV["src/navigation.ts + src/types.ts"] --> NGINX["nginx.conf (/api/)"]
+    subgraph FRONT["Frontend Hexagonal (frontend/src/)"]
+        UI["presentation/{access,care} + components/ui (shadcn base-nova)"] --> DOMF["domain/{models,navigation}.ts"] --> ADPF["adapters/{http/client.ts,notifications/toast.tsx}"] --> NGINX["nginx.conf (/api/)"]
     end
 
     subgraph HTTP["Entrada HTTP / CLI (backend/)"]

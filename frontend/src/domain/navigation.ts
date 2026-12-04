@@ -1,4 +1,4 @@
-import { EtapaMeta, Step, Visit } from "./types";
+import { EtapaMeta, Step, Visit } from "./models";
 
 export type NavigationDestination = "current" | "correct" | "advance";
 

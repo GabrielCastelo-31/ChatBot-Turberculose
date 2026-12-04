@@ -5,8 +5,8 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { maskBrDate, maskTime24 } from "./navigation";
-import { Visit, Med, emptyMed, medicationLabels, labels } from "./types";
+import { Visit, Med, emptyMed, medicationLabels, labels } from "@/domain/models";
+import { maskBrDate, maskTime24 } from "@/domain/navigation";
 
 type Props = {
   label: string;

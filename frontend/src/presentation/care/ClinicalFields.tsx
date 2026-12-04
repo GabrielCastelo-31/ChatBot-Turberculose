@@ -8,10 +8,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Field } from "./fields";
-import { maskTime24 } from "./navigation";
+import { api } from "@/adapters/http/client";
 import {
-  api,
   CatalogPresentations,
   CatalogResolved,
   CatalogSearchResult,
@@ -21,7 +19,9 @@ import {
   Concomitants,
   Diagnosis,
   DiagnosisMeta,
-} from "./types";
+} from "@/domain/models";
+import { maskTime24 } from "@/domain/navigation";
+import { Field } from "./PrescriptionFields";
 
 const DEFAULT_DIAGNOSIS_META: DiagnosisMeta = {
   percursos_sem_diagnostico: [],

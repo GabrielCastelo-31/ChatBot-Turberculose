@@ -24,7 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { EtapaMeta, Step, Visit } from "./types";
+import { EtapaMeta, Step, Visit } from "@/domain/models";
 
 export function stageIconFor(code: string) {
   switch (code) {
