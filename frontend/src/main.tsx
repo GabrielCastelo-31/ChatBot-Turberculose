@@ -1,6 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AlertTriangle, Plus, RefreshCw, Stethoscope, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  ClipboardCheck,
+  ClipboardList,
+  History,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Stethoscope,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,7 +37,7 @@ import {
   planStepNavigation,
   summarizeStepAnswer,
 } from "./navigation";
-import { StageSidebar } from "./sidebar";
+import { stageIconFor, StageSidebar } from "./sidebar";
 import { dismissErrorToast, notifyError } from "./toast";
 import {
   api,
@@ -397,6 +414,7 @@ function App({ expired }: { expired: () => void }) {
   const isFlow = screen === "opening" || screen === "visit";
   const hasUnsavedChanges = Boolean(visit && saved && JSON.stringify(visit) !== JSON.stringify(saved));
   const localDiff = visit && saved && correction ? buildLocalDiff(visit, saved, activeFields, labelMap) : [];
+  const ActiveStageIcon = stageIconFor(activeStep);
 
   function handleSelectStep(target: Step) {
     if (!visit || !saved) return;
@@ -536,17 +554,17 @@ function App({ expired }: { expired: () => void }) {
             <CardContent>
               <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <h2 ref={heading} tabIndex={-1} className="m-0 text-base font-semibold">
+                  <h2 ref={heading} tabIndex={-1} className="m-0 flex items-center gap-2 text-base font-semibold">
+                    <ClipboardList className="size-4 text-primary" aria-hidden="true" />
                     Atendimentos
                   </h2>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => void run(list)}>
+                    <Button type="button" variant="outline" onClick={() => void run(list)}>
                       <RefreshCw data-icon="inline-start" />
                       Atualizar lista
                     </Button>
                     <Button
                       type="button"
-                      size="sm"
                       onClick={() => {
                         setKind("");
                         setSituation("");
@@ -590,6 +608,7 @@ function App({ expired }: { expired: () => void }) {
                           )
                         }
                       >
+                        <Play data-icon="inline-start" />
                         Retomar
                       </Button>
                     </div>
@@ -601,7 +620,7 @@ function App({ expired }: { expired: () => void }) {
         )}
 
         {isFlow && (
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[288px_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
             <StageSidebar
               mode={screen === "opening" ? "opening" : "visit"}
               visit={visit}
@@ -651,12 +670,15 @@ function App({ expired }: { expired: () => void }) {
                       </p>
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button type="button" variant="outline" size="sm" onClick={() => setPendingNav(null)}>
+                          <X data-icon="inline-start" />
                           Continuar aqui
                         </Button>
                         <Button type="button" variant="outline" size="sm" onClick={discardAndProceed}>
+                          <Trash2 data-icon="inline-start" />
                           Descartar e ir
                         </Button>
                         <Button type="button" size="sm" onClick={saveAndProceed}>
+                          <Save data-icon="inline-start" />
                           {correction ? "Revisar correção atual" : "Salvar e prosseguir"}
                         </Button>
                       </div>
@@ -669,7 +691,10 @@ function App({ expired }: { expired: () => void }) {
                 <div className="px-4 pt-4 sm:px-6">
                   <Card size="sm" className="bg-muted/30" aria-label="Histórico de correções">
                     <CardHeader className="border-b">
-                      <CardTitle className="text-sm font-semibold">Histórico de correções</CardTitle>
+                      <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                        <History className="size-4 text-primary" aria-hidden="true" />
+                        Histórico de correções
+                      </CardTitle>
                       <CardAction>
                         <Button type="button" variant="ghost" size="xs" onClick={() => setHistory(null)}>
                           <X data-icon="inline-start" />
@@ -710,22 +735,32 @@ function App({ expired }: { expired: () => void }) {
               <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
                 <div className="min-h-96 space-y-6 bg-muted/20 px-4 pt-5 pb-8 sm:px-6">
                   {saved &&
-                    activeEtapas.slice(0, steps.indexOf(saved.etapa)).map((etapa) => (
-                      <section className="flex flex-col gap-2" key={etapa.codigo}>
-                        <div className="max-w-full self-start break-words rounded-2xl rounded-bl-sm border border-assistant-border bg-assistant-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
-                          <p className="m-0 mb-0.5 font-semibold">Assistente · {etapa.rotulo}</p>
-                          <p className="m-0 text-foreground/90">{etapa.descricao}</p>
-                        </div>
-                        <div className="max-w-full self-end break-words rounded-2xl rounded-br-sm border border-user-border bg-user-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
-                          <p className="m-0 mb-0.5 font-semibold">Sua resposta</p>
-                          <p className="m-0 text-foreground/90">{summarizeStepAnswer(etapa, saved, labelMap)}</p>
-                        </div>
-                      </section>
-                    ))}
+                    activeEtapas.slice(0, steps.indexOf(saved.etapa)).map((etapa) => {
+                      const EtapaIcon = stageIconFor(etapa.codigo);
+                      return (
+                        <section className="flex flex-col gap-2" key={etapa.codigo}>
+                          <div className="max-w-full self-start break-words rounded-2xl rounded-bl-sm border border-assistant-border bg-assistant-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
+                            <p className="m-0 mb-1 flex items-center gap-1.5 font-semibold">
+                              <EtapaIcon className="size-4 text-primary" aria-hidden="true" />
+                              Assistente · {etapa.rotulo}
+                            </p>
+                            <p className="m-0 text-foreground/90">{etapa.descricao}</p>
+                          </div>
+                          <div className="max-w-full self-end break-words rounded-2xl rounded-br-sm border border-user-border bg-user-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
+                            <p className="m-0 mb-1 flex items-center gap-1.5 font-semibold">
+                              <UserRound className="size-4 text-primary" aria-hidden="true" />
+                              Sua resposta
+                            </p>
+                            <p className="m-0 text-foreground/90">{summarizeStepAnswer(etapa, saved, labelMap)}</p>
+                          </div>
+                        </section>
+                      );
+                    })}
 
                   <div className="flex flex-col gap-3">
                     <div className="max-w-full self-start break-words rounded-2xl rounded-bl-sm border border-assistant-border bg-assistant-bg px-4 py-3 text-sm sm:max-w-[min(88%,46rem)]">
-                      <p className="m-0 mb-0.5 font-semibold">
+                      <p className="m-0 mb-1 flex items-center gap-1.5 font-semibold">
+                        <ActiveStageIcon className="size-4 text-primary" aria-hidden="true" />
                         Assistente ·{" "}
                         {correction
                           ? `Corrigindo ${labelMap[correction] ?? correction}`
@@ -763,7 +798,12 @@ function App({ expired }: { expired: () => void }) {
                       >
                         <CardHeader className="border-b pb-3">
                           <CardTitle>
-                            <h2 ref={heading} tabIndex={-1} className="m-0 text-base font-semibold">
+                            <h2 ref={heading} tabIndex={-1} className="m-0 flex items-center gap-2 text-base font-semibold">
+                              {correction ? (
+                                <Pencil className="size-4 text-warning-fg" aria-hidden="true" />
+                              ) : (
+                                <ActiveStageIcon className="size-4 text-primary" aria-hidden="true" />
+                              )}
                               {correction ? "Corrigir · " : ""}
                               {activeStep ? (labelMap[activeStep] ?? activeStep) : ""}
                             </h2>
@@ -902,7 +942,7 @@ function App({ expired }: { expired: () => void }) {
                             </Alert>
                           )}
 
-                          <div className="flex flex-wrap justify-end gap-2 pt-2">
+                          <div className="flex flex-wrap justify-end gap-2.5 pt-3">
                             {correction ? (
                               <>
                                 <Button
@@ -913,14 +953,17 @@ function App({ expired }: { expired: () => void }) {
                                     dismissErrorToast();
                                   }}
                                 >
+                                  <X data-icon="inline-start" />
                                   Cancelar correção
                                 </Button>
                                 {confirming && (
                                   <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
+                                    <RotateCcw data-icon="inline-start" />
                                     Voltar à edição
                                   </Button>
                                 )}
                                 <Button type="submit" disabled={stale || (confirming && !localDiff.length)}>
+                                  {confirming ? <Check data-icon="inline-start" /> : <ClipboardCheck data-icon="inline-start" />}
                                   {confirming ? "Confirmar correção" : "Revisar correção"}
                                 </Button>
                               </>
@@ -933,6 +976,7 @@ function App({ expired }: { expired: () => void }) {
                                     disabled={stale}
                                     onClick={() => void run(() => save(step))}
                                   >
+                                    <Save data-icon="inline-start" />
                                     Salvar etapa
                                   </Button>
                                 )}
@@ -941,7 +985,17 @@ function App({ expired }: { expired: () => void }) {
                                     type="submit"
                                     disabled={stale || (screen === "opening" && !roteiro)}
                                   >
-                                    {stepIndex === steps.length - 2 ? "Salvar e revisar" : "Salvar e continuar"}
+                                    {stepIndex === steps.length - 2 ? (
+                                      <>
+                                        <ClipboardCheck data-icon="inline-start" />
+                                        Salvar e revisar
+                                      </>
+                                    ) : (
+                                      <>
+                                        Salvar e continuar
+                                        <ArrowRight data-icon="inline-end" />
+                                      </>
+                                    )}
                                   </Button>
                                 )}
                               </>

@@ -1,4 +1,5 @@
 import React from "react";
+import { RotateCcw } from "lucide-react";
 import { toast } from "react-toastify";
 import { Button } from "@/components/ui/button";
 
@@ -26,6 +27,7 @@ export function notifyError(
             action.onClick();
           }}
         >
+          <RotateCcw data-icon="inline-start" />
           {action.label}
         </Button>
       )}

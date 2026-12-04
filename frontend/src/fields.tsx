@@ -1,5 +1,5 @@
 import React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Calendar, Clock, Pill, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { Visit, Med, emptyMed, medicationLabels, labels } from "./types";
 
 type Props = {
   label: string;
+  icon?: React.ReactNode;
   value: string | number | null;
   onChange: (s: string) => void;
   options?: string[];
@@ -28,6 +29,7 @@ type Props = {
 
 export function Field({
   label,
+  icon,
   value,
   onChange,
   options,
@@ -45,8 +47,9 @@ export function Field({
 }: Props) {
   const id = React.useId();
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div className="min-w-0 space-y-2">
       <Label htmlFor={id} className="text-foreground">
+        {icon}
         {label}
       </Label>
       {options ? (
@@ -69,7 +72,7 @@ export function Field({
       ) : (
         <Input
           id={id}
-          className="h-9 bg-background"
+          className="bg-background"
           type={type}
           maxLength={maxLength}
           inputMode={inputMode}
@@ -111,7 +114,7 @@ export function PrescriptionForm({
   }
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field
           label="Prescritor"
           value={p.prescritor}
@@ -119,6 +122,7 @@ export function PrescriptionForm({
         />
         <Field
           label="Data de emissão (dd/mm/aaaa)"
+          icon={<Calendar className="size-4 text-muted-foreground" aria-hidden="true" />}
           type="text"
           inputMode="numeric"
           placeholder="dd/mm/aaaa"
@@ -145,9 +149,12 @@ export function PrescriptionForm({
       {p.medicamentos.map((m, i) => (
         <Card key={i} size="sm" className="bg-muted/30">
           <CardHeader className="border-b">
-            <CardTitle className="text-sm font-semibold">Medicamento {i + 1}</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <Pill className="size-4 text-primary" aria-hidden="true" />
+              Medicamento {i + 1}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {(Object.keys(medicationLabels) as (keyof Med)[]).map((k) => {
               const isTime = k.startsWith("horario");
               let options =
@@ -163,6 +170,9 @@ export function PrescriptionForm({
                 <Field
                   key={k}
                   label={isTime ? `${medicationLabels[k]} (24h HH:MM)` : medicationLabels[k]}
+                  icon={
+                    isTime ? <Clock className="size-4 text-muted-foreground" aria-hidden="true" /> : undefined
+                  }
                   type="text"
                   inputMode={isTime ? "numeric" : undefined}
                   placeholder={isTime ? "HH:MM" : undefined}

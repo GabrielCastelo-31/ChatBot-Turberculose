@@ -1,15 +1,23 @@
 import React, { useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Circle,
-  CircleDot,
+  ClipboardCheck,
+  ClipboardPlus,
+  FileCheck2,
   History,
   Info,
   Pencil,
+  Pill,
+  Tablets,
+  UserRound,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +25,27 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { EtapaMeta, Step, Visit } from "./types";
+
+export function stageIconFor(code: string) {
+  switch (code) {
+    case "abertura":
+      return ClipboardPlus;
+    case "dados":
+      return UserRound;
+    case "diagnostico":
+      return Activity;
+    case "documentos":
+      return FileCheck2;
+    case "prescricao":
+      return Pill;
+    case "concomitantes":
+      return Tablets;
+    case "revisao":
+      return ClipboardCheck;
+    default:
+      return Circle;
+  }
+}
 
 type SidebarProps = {
   mode: "opening" | "visit";
@@ -67,20 +96,26 @@ export function StageSidebar({
     mode === "opening"
       ? (labelMap.abertura ?? "Abertura")
       : (labelMap[activeStep] ?? activeStep);
+  const ActiveStageIcon = stageIconFor(mode === "opening" ? "abertura" : activeStep);
 
   return (
     <aside className="sticky top-0 z-10 lg:top-4" aria-label="Menu de etapas do atendimento">
-      <Card className="gap-0 py-0 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+      <Card className="gap-0 py-0 shadow-sm lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
         <div className="flex items-center justify-between gap-3 px-4 py-3 lg:hidden">
-          <div className="min-w-0">
-            <p className="m-0 text-xs text-muted-foreground tabular-nums">
-              {mode === "opening"
-                ? "Novo atendimento"
-                : `Etapa ${Math.max(activeIndex + 1, 1)} de ${steps.length}`}
-            </p>
-            <p className="m-0 truncate text-sm font-semibold text-foreground">
-              {correction ? `Corrigindo · ${activeTitle}` : activeTitle}
-            </p>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+              <ActiveStageIcon className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="m-0 text-xs text-muted-foreground tabular-nums">
+                {mode === "opening"
+                  ? "Novo atendimento"
+                  : `Etapa ${Math.max(activeIndex + 1, 1)} de ${steps.length}`}
+              </p>
+              <p className="m-0 truncate text-sm font-semibold text-foreground">
+                {correction ? `Corrigindo · ${activeTitle}` : activeTitle}
+              </p>
+            </div>
           </div>
           <Button
             type="button"
@@ -97,21 +132,21 @@ export function StageSidebar({
 
         <div
           id="stage-sidebar-panel"
-          className={`${mobileOpen ? "flex" : "hidden"} max-h-[70vh] flex-col gap-3.5 overflow-y-auto border-t p-4 lg:flex lg:max-h-none lg:border-t-0`}
+          className={`${mobileOpen ? "flex" : "hidden"} max-h-[70vh] flex-col gap-4 overflow-y-auto border-t p-4 lg:flex lg:max-h-none lg:border-t-0`}
         >
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-3">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="self-start -ml-2 text-muted-foreground hover:text-foreground"
+              className="w-full justify-start"
               onClick={() => {
                 setMobileOpen(false);
                 onBackToList();
               }}
             >
               <ArrowLeft data-icon="inline-start" />
-              Atendimentos
+              Voltar aos atendimentos
             </Button>
 
             {visit ? (
@@ -157,6 +192,7 @@ export function StageSidebar({
                 className="w-full"
                 onClick={() => handleSelect(visit.etapa)}
               >
+                <ArrowLeft data-icon="inline-start" />
                 Voltar para {labelMap[visit.etapa] ?? visit.etapa}
               </Button>
             </div>
@@ -164,17 +200,17 @@ export function StageSidebar({
 
           <nav aria-label="Etapas do atendimento" className="space-y-2">
             <p className="m-0 text-xs font-semibold text-muted-foreground">Etapas da conversa</p>
-            <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
+            <ol className="m-0 flex list-none flex-col gap-2 p-0">
               {mode === "opening" && (
                 <li>
                   <Button
                     type="button"
-                    className="h-auto w-full justify-start gap-2.5 px-3 py-2 text-left"
+                    className="h-auto min-h-12 w-full justify-start gap-3 px-3.5 py-2.5 text-left"
                     aria-current="step"
                     disabled
                   >
-                    <CircleDot className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="flex min-w-0 flex-col items-start">
+                    <ClipboardPlus className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="flex min-w-0 flex-1 flex-col items-start">
                       <span className="text-sm font-semibold leading-tight">
                         {labelMap.abertura ?? "Abertura"}
                       </span>
@@ -200,14 +236,7 @@ export function StageSidebar({
                           ? "Visitada · voltar"
                           : "Avançar";
 
-                const Icon = isCorrectingThis
-                  ? Pencil
-                  : isCurrent
-                    ? CircleDot
-                    : isVisited
-                      ? CheckCircle2
-                      : Circle;
-
+                const Icon = stageIconFor(etapa.codigo);
                 const variant = isCorrectingThis || isActive ? "default" : isVisited ? "outline" : "ghost";
 
                 return (
@@ -215,7 +244,7 @@ export function StageSidebar({
                     <Button
                       type="button"
                       variant={variant}
-                      className={`h-auto w-full justify-start gap-2.5 px-3 py-2 text-left whitespace-normal ${
+                      className={`h-auto min-h-12 w-full justify-start gap-3 px-3.5 py-2.5 text-left whitespace-normal ${
                         isCorrectingThis
                           ? "bg-warning-fg text-white hover:bg-warning-fg/90"
                           : !isActive && !isVisited
@@ -227,7 +256,7 @@ export function StageSidebar({
                       onClick={() => handleSelect(etapa.codigo)}
                     >
                       <Icon className="size-4 shrink-0" aria-hidden="true" />
-                      <span className="flex min-w-0 flex-col items-start">
+                      <span className="flex min-w-0 flex-1 flex-col items-start">
                         <span className="text-sm font-medium leading-tight tabular-nums">
                           {index + 1}. {etapa.rotulo}
                         </span>
@@ -239,6 +268,13 @@ export function StageSidebar({
                           {stateLabel}
                         </span>
                       </span>
+                      {isCorrectingThis ? (
+                        <Pencil className="size-3.5 shrink-0 opacity-90" aria-hidden="true" />
+                      ) : isVisited ? (
+                        <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                      ) : mode === "visit" && !isActive ? (
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      ) : null}
                     </Button>
                   </li>
                 );
@@ -251,7 +287,7 @@ export function StageSidebar({
               <Separator />
               <div className="flex flex-col gap-2">
                 <p className="m-0 text-xs font-semibold text-muted-foreground">Situação da revisão</p>
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-2">
                   <Button
                     type="button"
                     variant="outline"

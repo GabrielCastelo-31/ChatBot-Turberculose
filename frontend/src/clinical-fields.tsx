@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
-import { CheckCircle2, Clock, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Clock, MapPin, Plus, Search, Tablets, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,7 +75,7 @@ export function DiagnosisForm({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {([
           ["forma", "Forma clínica"],
           ["gravidade", "Gravidade informada"],
@@ -104,7 +104,10 @@ export function DiagnosisForm({
       {showsLocations && (
         <Card size="sm" className="bg-muted/30">
           <CardHeader className="border-b">
-            <CardTitle className="text-sm font-semibold">Localização extrapulmonar</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <MapPin className="size-4 text-primary" aria-hidden="true" />
+              Localização extrapulmonar
+            </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {(options.localizacoes ?? []).map((location) => {
@@ -307,11 +310,14 @@ function ConcomitantFields({
   return (
     <Card size="sm" className="bg-muted/30">
       <CardHeader className="border-b">
-        <CardTitle className="text-sm font-semibold">Concomitante {index + 1}</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+          <Tablets className="size-4 text-primary" aria-hidden="true" />
+          Concomitante {index + 1}
+        </CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label="Categoria"
             required
@@ -330,11 +336,16 @@ function ConcomitantFields({
               });
             }}
           />
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor={nameId}>Nome informado</Label>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor={nameId}>
+              {item.categoria === "medicamento" && (
+                <Search className="size-4 text-muted-foreground" aria-hidden="true" />
+              )}
+              Nome informado
+            </Label>
             <Input
               id={nameId}
-              className="h-9 bg-background"
+              className="bg-background"
               value={item.entrada_original}
               maxLength={200}
               required
@@ -371,14 +382,14 @@ function ConcomitantFields({
         )}
 
         {item.categoria === "medicamento" && canSearch && suggestions.length > 0 && !activeCatalog && (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sugestões do catálogo">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Sugestões do catálogo">
             {suggestions.slice(0, 8).map((s) => (
               <Button
                 key={`${s.tipo_termo}-${s.termo}`}
                 type="button"
                 variant="outline"
-                size="sm"
-                className="h-auto py-1 text-left text-xs"
+                size="xs"
+                className="h-auto py-1.5 text-left"
                 onClick={() => pickSuggestion(s)}
               >
                 <span className="font-semibold">{s.termo}</span>
@@ -397,12 +408,12 @@ function ConcomitantFields({
           </p>
         )}
 
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          <div className="min-w-0 space-y-1.5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor={concId}>Concentração informada</Label>
             <Input
               id={concId}
-              className="h-9 bg-background"
+              className="bg-background"
               value={item.concentracao}
               maxLength={120}
               list={concOptions.length > 0 ? concDatalistId : undefined}
@@ -439,11 +450,11 @@ function ConcomitantFields({
             onChange={(quantidade_por_tomada) => change({ ...item, quantidade_por_tomada })}
           />
 
-          <div className="min-w-0 space-y-1.5">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor={unitId}>Unidade da tomada (opcional)</Label>
             <Input
               id={unitId}
-              className="h-9 bg-background"
+              className="bg-background"
               value={item.unidade_tomada ?? ""}
               maxLength={40}
               list={unitOptions.length > 0 ? unitDatalistId : undefined}
@@ -461,8 +472,8 @@ function ConcomitantFields({
         </div>
 
         {item.frequencia === "CUSTOM_TEXT" && (
-          <div className="space-y-3 rounded-lg border bg-background p-3">
-            <div className="space-y-1.5">
+          <div className="space-y-3 rounded-lg border bg-background p-3.5">
+            <div className="space-y-2">
               <Label htmlFor={customFreqId}>Descreva a frequência relatada</Label>
               <Textarea
                 id={customFreqId}
@@ -493,11 +504,12 @@ function ConcomitantFields({
         )}
 
         {item.horarios.length > 0 && (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {item.horarios.map((time, i) => (
               <div className="space-y-2" key={i}>
                 <Field
                   label={`Horário ${i + 1} (24h HH:MM)`}
+                  icon={<Clock className="size-4 text-muted-foreground" aria-hidden="true" />}
                   type="text"
                   inputMode="numeric"
                   placeholder="HH:MM"
