@@ -7,7 +7,7 @@ Sistema de apoio ao atendimento farmacêutico de TB e ILTB, destinado ao uso por
 ```mermaid
 flowchart TB
     subgraph FRONT["Frontend (frontend/)"]
-        UI["src/access.tsx + src/sidebar.tsx + src/main.tsx\nsrc/clinical-fields.tsx + src/fields.tsx"] --> NAV["src/navigation.ts + src/types.ts"] --> NGINX["nginx.conf (/api/)"]
+        UI["src/components/ui/ (shadcn base-nova)\nsrc/access.tsx + src/sidebar.tsx + src/main.tsx\nsrc/clinical-fields.tsx + src/fields.tsx + src/toast.tsx"] --> NAV["src/navigation.ts + src/types.ts"] --> NGINX["nginx.conf (/api/)"]
     end
 
     subgraph HTTP["API (backend/)"]
@@ -18,7 +18,7 @@ flowchart TB
         APP["application.py\nAtendimento (Facade) + Portas"]
         ACC["access.py\nAccessService (Domínio)"]
         STRAT["strategy.py + diseases/tb.py\nStrategy, State, Factory e Módulo TB"]
-        DOM["domain.py + concomitants.py\nmedicine_names.py + cmed_parser.py"]
+        DOM["domain.py + concomitants.py\nmedicine_names.py + cmed_curated.py + cmed_parser.py"]
         RULES["rules.py\nComposite de regras"]
         APP --> STRAT
         APP --> DOM

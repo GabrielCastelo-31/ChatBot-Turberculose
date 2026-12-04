@@ -4,6 +4,7 @@ Sistema de apoio ao atendimento de TB/ILTB para farmacêuticos e pacientes reais
 
 ## Ponteiros por tarefa
 
+- **Contexto consolidado, invariantes de arquitetura, CSP e armadilhas conhecidas:** leia [docs/contexto-agentes.md](docs/contexto-agentes.md) ao iniciar uma nova sessão ou refatoração.
 - **Roteiro, contrato REST, persistência, UI ou consulta documental:** leia [docs/arquitetura.md](docs/arquitetura.md).
 - **Novas doenças, roteiros versionados, regras (`Strategy`, `State`, `Composite`) ou SQLAlchemy Core/triggers:** leia [docs/adr/0004-roteiros-versionados-e-monolito-modular.md](docs/adr/0004-roteiros-versionados-e-monolito-modular.md).
 - **Autenticação (`AuthX`, CSRF `X-CSRF-TOKEN`, `Argon2id`, `TB_JWT_SECRET`), contas, CMED ou correções:** leia [docs/segunda-entrega.md](docs/segunda-entrega.md).
