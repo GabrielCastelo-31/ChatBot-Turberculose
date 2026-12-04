@@ -2,11 +2,23 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 import pytest
-from backend.application import Atendimento, CachedRoteiroCatalog, MemoryRoteiroCatalog
-from backend.diseases.tb import normalize_tb_diagnosis, tb_diagnosis_review_profile
-from backend.domain import ConflictError, InputError, compute_field_diff, normalize
-from backend.rules import Achado, GrupoDeRegras, formatar_revisao
-from backend.strategy import EtapaSpec, RoteiroSpec, build_strategy
+from backend.application.atendimento import (
+    Atendimento,
+    CachedRoteiroCatalog,
+    MemoryRoteiroCatalog,
+)
+from backend.domain.atendimento import (
+    ConflictError,
+    InputError,
+    compute_field_diff,
+    normalize,
+)
+from backend.domain.diseases.tb import (
+    normalize_tb_diagnosis,
+    tb_diagnosis_review_profile,
+)
+from backend.domain.rules import Achado, GrupoDeRegras, formatar_revisao
+from backend.domain.strategy import EtapaSpec, RoteiroSpec, build_strategy
 
 
 def tb_v1_spec() -> RoteiroSpec:

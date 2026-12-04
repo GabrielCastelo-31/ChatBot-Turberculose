@@ -22,7 +22,7 @@ services:
       TB_HTTP_LOCAL: ${TB_HTTP_LOCAL:-0}
       TB_JWT_SECRET: ${TB_JWT_SECRET:-}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
-    command: ["sh", "-ec", "alembic upgrade head && exec uvicorn backend.api:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    command: ["sh", "-ec", "alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
     depends_on:
       db:
         condition: service_healthy

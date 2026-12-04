@@ -29,12 +29,12 @@ fi
 API_BASE="http://127.0.0.1:${FRONTEND_PORT:-8765}/api"
 
 docker compose -f "$ROOT_DIR/compose.yaml" exec -T backend \
-  python -m backend.manage_access unidade "$DEV_UNIT_CODE" "$DEV_UNIT_NAME" >/dev/null
+  python -m backend.cli.manage_access unidade "$DEV_UNIT_CODE" "$DEV_UNIT_NAME" >/dev/null
 
 # Cria a conta mestre se ainda não existir (usa o CLI oficial de provisionamento)
 if ! printf '%s\n%s\n' "$DEV_MASTER_PASSWORD" "$DEV_MASTER_PASSWORD" | \
   docker compose -f "$ROOT_DIR/compose.yaml" exec -T backend \
-    python -m backend.manage_access mestre "$DEV_MASTER_LOGIN" "$DEV_UNIT_CODE" >/dev/null 2>&1; then
+    python -m backend.cli.manage_access mestre "$DEV_MASTER_LOGIN" "$DEV_UNIT_CODE" >/dev/null 2>&1; then
   true
 fi
 

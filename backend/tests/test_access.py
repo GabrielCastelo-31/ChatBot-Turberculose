@@ -3,7 +3,15 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 import pytest
 from fastapi import Response
-from backend.access import (
+from backend.adapters.auth.authx import (
+    ACCESS_COOKIE_NAME,
+    ACCESS_CSRF_COOKIE_NAME,
+    REFRESH_COOKIE_NAME,
+    REFRESH_CSRF_COOKIE_NAME,
+    AuthXTokenProvider,
+    jwt_secret_from_env,
+)
+from backend.domain.access import (
     ADMIN_ROLES,
     CLINICAL_ROLES,
     AccessError,
@@ -15,15 +23,7 @@ from backend.access import (
     login_key,
     validate_new_password,
 )
-from backend.authx_adapter import (
-    ACCESS_COOKIE_NAME,
-    ACCESS_CSRF_COOKIE_NAME,
-    REFRESH_COOKIE_NAME,
-    REFRESH_CSRF_COOKIE_NAME,
-    AuthXTokenProvider,
-    jwt_secret_from_env,
-)
-from backend.domain import ConflictError, InputError
+from backend.domain.atendimento import ConflictError, InputError
 
 TEST_SECRET = "test-only-jwt-secret-key-with-at-least-32-bytes"
 

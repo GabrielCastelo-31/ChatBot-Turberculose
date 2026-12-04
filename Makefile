@@ -18,7 +18,7 @@ env:
 seed-cmed:
 	@if [ -f materiais_extras/TA_PRECO_MEDICAMENTO.csv ]; then \
 		docker compose cp materiais_extras/TA_PRECO_MEDICAMENTO.csv backend:/tmp/TA_PRECO_MEDICAMENTO.csv && \
-		docker compose exec -T backend python -m backend.cmed /tmp/TA_PRECO_MEDICAMENTO.csv && \
+		docker compose exec -T backend python -m backend.cli.import_cmed /tmp/TA_PRECO_MEDICAMENTO.csv && \
 		docker compose exec -T backend rm -f /tmp/TA_PRECO_MEDICAMENTO.csv; \
 	else \
 		echo "CSV CMED não encontrado em materiais_extras/TA_PRECO_MEDICAMENTO.csv (usando apenas base curada no PostgreSQL)."; \

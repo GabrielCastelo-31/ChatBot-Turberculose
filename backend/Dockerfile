@@ -1,7 +1,7 @@
-FROM python:3.12-slim
+FROM python:3.14-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . backend/
 ENV ALEMBIC_CONFIG=/app/backend/alembic.ini
-CMD ["uvicorn","backend.api:app","--host","0.0.0.0","--port","8000","--reload"]
+CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000","--reload"]

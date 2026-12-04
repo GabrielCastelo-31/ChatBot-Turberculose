@@ -1,3 +1,6 @@
+[tool.fastapi]
+entrypoint = "backend.main:app"
+
 [tool.ruff]
 target-version = "py312"
 
@@ -14,17 +17,17 @@ addopts = "--strict-config --strict-markers"
 branch = true
 relative_files = true
 source = [
-  "backend.domain",
-  "backend.application",
-  "backend.strategy",
-  "backend.rules",
-  "backend.diseases.tb",
-  "backend.access",
-  "backend.authx_adapter",
-  "backend.concomitants",
-  "backend.medicine_names",
-  "backend.cmed_curated",
-  "backend.cmed_parser",
+  "backend.domain.atendimento",
+  "backend.domain.strategy",
+  "backend.domain.rules",
+  "backend.domain.diseases.tb",
+  "backend.domain.access",
+  "backend.domain.concomitants",
+  "backend.domain.medicine_names",
+  "backend.application.atendimento",
+  "backend.adapters.auth.authx",
+  "backend.adapters.catalog.cmed_curated",
+  "backend.adapters.catalog.cmed_parser",
 ]
 
 [tool.coverage.report]

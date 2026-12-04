@@ -1,8 +1,8 @@
 """Simplifica catálogo CMED para busca por sigla, genérico e comercial com base curada SADF."""
 from alembic import op
 from sqlalchemy.dialects.postgresql import insert
-from backend.cmed_curated import build_curated_terms
-from backend.schema import catalogo_termo
+from backend.adapters.catalog.cmed_curated import build_curated_terms
+from backend.adapters.persistence.schema import catalogo_termo
 
 revision = "0009"
 down_revision = "0008"

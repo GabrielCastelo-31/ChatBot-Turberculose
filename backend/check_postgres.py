@@ -15,9 +15,9 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
-from .access import AccessService, PrivacyPolicy
-from .access_repository import PostgresAccessRepository
-from .cmed import import_catalog
+from .adapters.catalog.cmed_postgres import import_catalog
+from .adapters.persistence.access_repository import PostgresAccessRepository
+from .domain.access import AccessService, PrivacyPolicy
 
 
 class Client:
