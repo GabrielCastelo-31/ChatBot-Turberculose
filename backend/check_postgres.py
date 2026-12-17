@@ -157,6 +157,10 @@ def verify_accounts(engine, legacy, password):
                   extra_headers={"Sec-Fetch-Site": "cross-site"})
     guest.request("auth/sessao", "POST", {"login": "x", "senha": password}, status=403,
                   extra_headers={"Origin": "https://evil.example"})
+    public_origin = os.getenv("TB_PUBLIC_ORIGIN", "http://localhost:8000")
+    guest.request("auth/refresh", "POST", {}, status=401, extra_headers={"Origin": public_origin})
+    guest.request("auth/refresh", "POST", {}, status=403,
+                  extra_headers={"Origin": "https://evil.example", "X-Forwarded-Host": "evil.example"})
 
     guest.request("atendimentos", status=401)
     assert guest.request("auth/privacidade")["politica"]["versao"] == "ci"

@@ -32,7 +32,7 @@ jobs:
       - name: Set up Python and dependency cache
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.14'
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: Install backend dependencies
@@ -119,8 +119,11 @@ jobs:
             backend.cache-to=type=gha,scope=tb-ci-backend,mode=max,ignore-error=true
             frontend.cache-from=type=gha,scope=tb-ci-frontend
             frontend.cache-to=type=gha,scope=tb-ci-frontend,mode=max,ignore-error=true
-      - name: Start built images and apply migrations
-        run: docker compose up -d --no-build --wait --wait-timeout 120
+      - name: Migrate the disposable database and start the built images
+        run: |
+          docker compose up -d --wait --wait-timeout 120 db
+          docker compose run --rm --no-deps --pull never backend alembic upgrade head
+          docker compose up -d --no-build --wait --wait-timeout 120
       - name: API and PostgreSQL integration tests
         run: docker compose exec -T backend python -m backend.check_postgres
       - name: Check frontend and reverse proxy

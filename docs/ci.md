@@ -1,6 +1,6 @@
 # Integração contínua
 
-O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na `main` e acionamento manual no GitHub Actions. A opção manual `deploy_staging` fica desativada por padrão. Quando habilitada na `main`, a publicação e o [deploy de homologação](deploy-staging.md) ocorrem após a aprovação dos checks.
+O workflow [CI](../.github/workflows/ci.yml) executa em pull requests, pushes na `main` e acionamento manual no GitHub Actions. O workflow [Deploy backend](../.github/workflows/deploy-backend.yml) valida e publica a imagem do FastAPI separadamente e pode atualizar o [Azure App Service](deploy-backend-app-service.md).
 
 | Check | Critério de aprovação |
 | --- | --- |
@@ -18,7 +18,7 @@ As actions `setup-python` e `setup-node` gerenciam os caches de downloads pip e 
 
 O frontend instala com `npm ci --prefer-offline --no-audit`; a auditoria é um passo explícito executado uma vez. O Dockerfile também desativa a auditoria automática durante o empacotamento.
 
-Buildx/Bake usa `source: .` para ler o checkout local e `compose.ci.yaml`, constrói os dois targets e carrega as imagens no daemon do mesmo runner. O cache de camadas usa `type=gha`, `mode=max` e scopes separados `tb-ci-backend` e `tb-ci-frontend`. Erros ao exportar o cache não invalidam um build bem-sucedido. O Compose usa as tags locais `tb-ci-backend:local` e `tb-ci-frontend:local` com `--no-build`. A transferência das imagens para o job de publicação ocorre apenas no deploy manual. O banco permanece exclusivo do projeto Compose de cada execução.
+Buildx/Bake usa `source: .` para ler o checkout local e `compose.ci.yaml`, constrói os dois targets e carrega as imagens no daemon do mesmo runner. O cache de camadas usa `type=gha`, `mode=max` e scopes separados `tb-ci-backend` e `tb-ci-frontend`. Erros ao exportar o cache não invalidam um build bem-sucedido. O Compose usa as tags locais `tb-ci-backend:local` e `tb-ci-frontend:local` com `--no-build`. O banco permanece exclusivo do projeto Compose de cada execução.
 
 ## Reutilização e localização dos testes
 
@@ -55,6 +55,8 @@ Para build e integração, com Docker Compose instalado:
 
 ```sh
 docker buildx bake -f compose.ci.yaml --load backend frontend
+docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml up -d --wait --wait-timeout 120 db
+docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml run --rm --no-deps --pull never backend alembic upgrade head
 docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml up -d --no-build --wait --wait-timeout 120
 docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml exec -T backend python -m backend.check_postgres
 docker compose --env-file /dev/null -p tb-ci-local -f compose.ci.yaml down --volumes --remove-orphans
@@ -81,7 +83,7 @@ Execute o último comando mesmo se o teste falhar. Esse arquivo Compose é indep
 | Workflow | Actionlint, revisão de `needs`, anchors, cache, diretórios e artefatos; execute os comandos ou builds cujo comportamento foi alterado. |
 | Somente documentação | Links, consistência com as configurações e `git diff --check`. |
 
-Para validar o YAML, use `actionlint .github/workflows/ci.yml` com actionlint instalado. Ele valida a sintaxe do workflow, mas não executa as actions nem comprova o funcionamento dos serviços de cache. Backend e Frontend devem permanecer independentes; Build and integration deve depender de ambos.
+Para validar o YAML, use `actionlint .github/workflows/ci.yml .github/workflows/deploy-backend.yml`. O actionlint verifica a sintaxe e as expressões. Backend e Frontend devem permanecer independentes. Build and integration deve depender de ambos.
 
 Para reproduzir a verificação HTTP depois de iniciar a stack, execute na raiz com Bash:
 
@@ -135,6 +137,6 @@ O serviço remoto de cache do GitHub e a comparação de duas execuções remota
 
 ## Deploy de homologação
 
-Em um deploy manual, o CI exporta as imagens verificadas pela integração. O job de publicação carrega esse artefato, envia as duas imagens ao GHCR e entrega seus digests ao job de deploy. A credencial SSH fica no ambiente `staging`, e o banco usado pela integração continua descartável. [Procedimento de hospedagem e ativação](deploy-staging.md).
+Execute **Deploy backend** na `main`. Ele verifica a API com PostgreSQL descartável e publica a imagem testada no GHCR. Marque `deploy_app_service` para também atualizar a Web App via OIDC. Aplique as migrações do banco de homologação antes do deploy quando houver mudanças de schema. [Procedimento do App Service](deploy-backend-app-service.md).
 
 Na troca para as actions de setup, actionlint e a inspeção de diretórios/caches passaram. Os 47 testes Python foram repetidos fora de contêiner, em ambiente temporário Python 3.14; Ruff e `pip check` passaram. No frontend, ESLint, TypeScript e os seis testes passaram a partir da própria pasta frontend (Node 26 local; o CI continua configurado para Node 22). A execução remota das actions de setup e seus caches permanece pendente após publicação.
