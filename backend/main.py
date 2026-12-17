@@ -1,6 +1,7 @@
 """Ponto de entrada FastAPI: composição hexagonal (lifespan), middlewares, handlers e routers."""
 import os
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 from authx.exceptions import AuthXException, CSRFError
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +25,12 @@ from .routers import admin, atendimentos, auth, catalogo
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    public_origin = os.getenv("TB_PUBLIC_ORIGIN")
+    if public_origin is not None:
+        origin = urlsplit(public_origin)
+        if not origin.hostname or public_origin != f"https://{origin.hostname}":
+            raise ValueError("TB_PUBLIC_ORIGIN deve ser uma origem HTTPS canônica, sem caminho nem porta.")
+    app.state.public_origin = public_origin
     engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
     local_http = os.getenv("TB_HTTP_LOCAL") == "1"
     tokens = AuthXTokenProvider(secret=jwt_secret_from_env(), local_http=local_http)
@@ -64,7 +71,8 @@ async def local_request(request: Request, call_next):
     if request.method in ("POST", "PATCH", "PUT", "DELETE"):
         fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
         origin = request.headers.get("origin")
-        if fetch_site == "cross-site" or (origin and origin != f"{request.url.scheme}://{request.headers.get('host')}"):
+        expected_origin = request.app.state.public_origin or f"{request.url.scheme}://{request.headers.get('host')}"
+        if fetch_site == "cross-site" or (origin and origin != expected_origin):
             response = JSONResponse({"erro": "Origem não permitida."}, 403)
         elif request.method in ("POST", "PATCH", "PUT"):
             if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
