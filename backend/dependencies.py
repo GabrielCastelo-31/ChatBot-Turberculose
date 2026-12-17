@@ -12,7 +12,10 @@ MUTATING_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
 
 def local_transport(request: Request) -> bool:
     local_http = request.app.state.local_http and request.url.hostname in {"localhost", "127.0.0.1", "::1"}
-    if request.url.scheme != "https" and not local_http:
+    proxy_https = (
+        request.app.state.azure_https_proxy and request.headers.getlist("x-forwarded-proto") == ["https"]
+    )
+    if request.url.scheme != "https" and not local_http and not proxy_https:
         raise AccessError(403, "Use a conexão HTTPS institucional.")
     return local_http and request.url.scheme == "http"
 

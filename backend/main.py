@@ -33,6 +33,7 @@ async def lifespan(app: FastAPI):
     app.state.public_origin = public_origin
     engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
     local_http = os.getenv("TB_HTTP_LOCAL") == "1"
+    app.state.azure_https_proxy = os.getenv("TB_AZURE_HTTPS_PROXY") == "1"
     tokens = AuthXTokenProvider(secret=jwt_secret_from_env(), local_http=local_http)
     app.state.engine = engine
     app.state.catalog = CachedRoteiroCatalog(PostgresRoteiroCatalog(engine))

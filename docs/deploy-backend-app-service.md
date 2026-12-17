@@ -13,6 +13,8 @@ Com o workflow na branch padrão do GitHub, abra **Actions → Deploy backend �
 3. No primeiro deploy e quando o schema mudar, rode o Alembic com a imagem publicada a partir de uma máquina com acesso ao banco. No comando abaixo, o arquivo privado contém `DATABASE_URL` com a conta de migração. Para atualizações, mantenha a compatibilidade do schema com a versão que atende durante a migração.
 4. Configure o rewrite da Vercel de `/api/:path*` para `https://HOST-DA-WEB-APP/api/:path*`. Depois do deploy, teste login, renovação de sessão e gravação na URL da Vercel. [Rewrites da Vercel](https://vercel.com/docs/routing/rewrites).
 
+Ative **HTTPS Only** na Web App e defina `TB_AZURE_HTTPS_PROXY=1`. Esse ajuste permite que a API reconheça `X-Forwarded-Proto: https` enviado pelo ingresso do App Service, que termina o TLS antes de encaminhar a requisição ao contêiner. Use o ajuste somente com o ingresso gerenciado da Web App e mantenha `TB_HTTP_LOCAL=0`. [Detecção de HTTPS no App Service](https://learn.microsoft.com/en-us/azure/app-service/containers/how-to-configure-python#detect-https-session).
+
 ```bash
 docker run --rm --env-file "$ARQUIVO_PRIVADO" "$IMAGEM_PUBLICADA" alembic upgrade head
 ```

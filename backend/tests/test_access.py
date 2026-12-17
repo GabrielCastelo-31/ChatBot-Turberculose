@@ -2,7 +2,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 import pytest
-from fastapi import Response
+from fastapi import FastAPI, Request, Response
 from backend.adapters.auth.authx import (
     ACCESS_COOKIE_NAME,
     ACCESS_CSRF_COOKIE_NAME,
@@ -15,6 +15,7 @@ from backend.adapters.auth.authx import (
 from backend.adapters.auth.password import Argon2PasswordHasher
 from backend.application.access import AccessService
 from backend.application.ports import AccessRepository, PasswordHasher
+from backend.dependencies import signed_in
 from backend.domain.access import (
     ADMIN_ROLES,
     CLINICAL_ROLES,
@@ -217,6 +218,33 @@ def env():
     service.add_unit("sul", "Unidade Sul")
     master = service.bootstrap("mestre.inst", "SenhaForte#2026", "norte")
     return service, repo, hasher, tokens, master, now
+
+
+@pytest.mark.parametrize(("azure_proxy", "forwarded_proto", "status"), [
+    (True, [b"https"], 401),
+    (False, [b"https"], 403),
+    (True, [], 403),
+    (True, [b"http"], 403),
+    (True, [b"https", b"http"], 403),
+])
+def test_session_transport_behind_azure_app_service(env, azure_proxy, forwarded_proto, status):
+    app = FastAPI()
+    app.state.local_http = False
+    app.state.azure_https_proxy = azure_proxy
+    app.state.access = env[0]
+    request = Request({
+        "type": "http",
+        "app": app,
+        "method": "GET",
+        "scheme": "http",
+        "path": "/api/auth/sessao",
+        "headers": [(b"host", b"app.azurewebsites.net"), *[
+            (b"x-forwarded-proto", value) for value in forwarded_proto
+        ]],
+    })
+    with pytest.raises(AccessError) as error:
+        signed_in(request)
+    assert error.value.status == status
 
 
 def test_privacy_policy_and_jwt_secret_configuration(monkeypatch):
