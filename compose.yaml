@@ -21,8 +21,12 @@ services:
       TB_POLITICA_PRIVACIDADE: ${TB_POLITICA_PRIVACIDADE:-}
       TB_HTTP_LOCAL: ${TB_HTTP_LOCAL:-0}
       TB_JWT_SECRET: ${TB_JWT_SECRET:-}
+      TB_BOOTSTRAP_ADMIN_LOGIN: ${TB_BOOTSTRAP_ADMIN_LOGIN:-}
+      TB_BOOTSTRAP_ADMIN_PASSWORD: ${TB_BOOTSTRAP_ADMIN_PASSWORD:-}
+      TB_BOOTSTRAP_ADMIN_UNIT_CODE: ${TB_BOOTSTRAP_ADMIN_UNIT_CODE:-}
+      TB_BOOTSTRAP_ADMIN_UNIT_NAME: ${TB_BOOTSTRAP_ADMIN_UNIT_NAME:-}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
-    command: ["sh", "-ec", "alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    command: ["sh", "-ec", "alembic upgrade head && python -m backend.cli.bootstrap_admin && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
     depends_on:
       db:
         condition: service_healthy
